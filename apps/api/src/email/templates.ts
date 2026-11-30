@@ -6,12 +6,13 @@
  */
 
 const COLORS = {
-  navy: '#152741',
-  body: '#223c58',
-  muted: '#5b6b7f',
-  border: '#dbe3ec',
-  surface: '#f6f8fb',
-  accent: '#2f5074',
+  ink: '#101218',
+  body: '#3d4350',
+  muted: '#6b7280',
+  border: '#e5e3de',
+  surface: '#f7f6f3',
+  canvas: '#f1efea',
+  accent: '#2233c4',
 };
 
 const escapeHtml = (value: string): string =>
@@ -40,28 +41,26 @@ interface LayoutOptions {
 
 function layout(options: LayoutOptions): string {
   const paragraphs = (options.paragraphs ?? [])
-    .map(
-      (text) =>
-        `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:${COLORS.body};">${text}</p>`,
-    )
+    .filter(Boolean)
+    .map((text) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:${COLORS.body};">${text}</p>`)
     .join('');
 
   const code = options.code
-    ? `<div style="margin:20px 0;padding:16px;border:1px solid ${COLORS.border};border-radius:10px;background:${COLORS.surface};text-align:center;">
-         <div style="font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:${COLORS.muted};margin-bottom:8px;">${escapeHtml(options.code.label)}</div>
-         <div style="font-size:30px;letter-spacing:.22em;font-weight:700;color:${COLORS.navy};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(options.code.value)}</div>
+    ? `<div style="margin:22px 0;padding:18px;border:1px solid ${COLORS.border};border-radius:12px;background:${COLORS.surface};text-align:center;">
+         <div style="font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:${COLORS.muted};margin-bottom:10px;">${escapeHtml(options.code.label)}</div>
+         <div style="font-size:26px;letter-spacing:.16em;font-weight:700;color:${COLORS.ink};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(options.code.value)}</div>
        </div>`
     : '';
 
   const button = options.button
-    ? `<div style="margin:24px 0 8px;">
-         <a href="${escapeHtml(options.button.url)}" style="display:inline-block;background:${COLORS.accent};color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:8px;">${escapeHtml(options.button.label)}</a>
+    ? `<div style="margin:26px 0 10px;">
+         <a href="${escapeHtml(options.button.url)}" style="display:inline-block;background:${COLORS.accent};color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:13px 24px;border-radius:10px;">${escapeHtml(options.button.label)}</a>
        </div>
-       <p style="margin:10px 0 0;font-size:12px;line-height:1.6;color:${COLORS.muted};word-break:break-all;">If the button does not work, paste this link into your browser:<br />${escapeHtml(options.button.url)}</p>`
+       <p style="margin:12px 0 0;font-size:12px;line-height:1.6;color:${COLORS.muted};word-break:break-all;">Or paste this link into your browser:<br />${escapeHtml(options.button.url)}</p>`
     : '';
 
   const note = options.note
-    ? `<div style="margin-top:20px;padding:12px 14px;border-left:3px solid ${COLORS.border};background:${COLORS.surface};border-radius:6px;font-size:13px;line-height:1.6;color:${COLORS.muted};">${options.note}</div>`
+    ? `<div style="margin-top:24px;padding:14px 16px;border-left:3px solid ${COLORS.accent};background:${COLORS.surface};border-radius:8px;font-size:13px;line-height:1.65;color:${COLORS.body};">${options.note}</div>`
     : '';
 
   return `<!doctype html>
@@ -72,20 +71,27 @@ function layout(options: LayoutOptions): string {
     <meta name="color-scheme" content="light" />
     <title>${escapeHtml(options.heading)}</title>
   </head>
-  <body style="margin:0;padding:0;background:#eef2f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:28px 12px;">
+  <body style="margin:0;padding:0;background:${COLORS.canvas};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${COLORS.canvas};padding:32px 12px;">
       <tr>
         <td align="center">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${COLORS.border};border-radius:14px;overflow:hidden;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${COLORS.border};border-radius:18px;overflow:hidden;">
             <tr>
-              <td style="padding:22px 28px 0;">
-                <div style="font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${COLORS.accent};">Campus Connect</div>
+              <td style="padding:26px 32px 0;">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="width:26px;height:26px;background:${COLORS.accent};border-radius:8px;text-align:center;vertical-align:middle;">
+                      <span style="display:inline-block;color:#ffffff;font-size:13px;font-weight:700;line-height:26px;">P</span>
+                    </td>
+                    <td style="padding-left:9px;font-size:14px;font-weight:700;letter-spacing:-.02em;color:${COLORS.ink};">Placenet</td>
+                  </tr>
+                </table>
               </td>
             </tr>
             <tr>
-              <td style="padding:18px 28px 6px;">
-                <h1 style="margin:0 0 14px;font-size:21px;line-height:1.35;color:${COLORS.navy};">${escapeHtml(options.heading)}</h1>
-                <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:${COLORS.body};">${options.intro}</p>
+              <td style="padding:22px 32px 8px;">
+                <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;letter-spacing:-.02em;color:${COLORS.ink};">${escapeHtml(options.heading)}</h1>
+                <p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:${COLORS.body};">${options.intro}</p>
                 ${paragraphs}
                 ${code}
                 ${button}
@@ -93,9 +99,9 @@ function layout(options: LayoutOptions): string {
               </td>
             </tr>
             <tr>
-              <td style="padding:22px 28px 26px;">
-                <div style="border-top:1px solid ${COLORS.border};padding-top:16px;font-size:12px;line-height:1.6;color:${COLORS.muted};">
-                  ${options.footer ?? 'Campus Connect — campus placement management for students, recruiters and institutes.'}
+              <td style="padding:24px 32px 28px;">
+                <div style="border-top:1px solid ${COLORS.border};padding-top:16px;font-size:12px;line-height:1.65;color:${COLORS.muted};">
+                  ${options.footer ?? 'Placenet · A shared workspace for campus hiring.'}
                 </div>
               </td>
             </tr>
@@ -107,58 +113,46 @@ function layout(options: LayoutOptions): string {
 </html>`;
 }
 
-const stripTags = (html: string): string => html.replace(/<[^>]+>/g, '');
-
-export function otpEmail(params: {
-  purpose: string;
-  otp: string;
-  expiresInMinutes: number;
-}): RenderedEmail {
-  const subject = `Your Campus Connect verification code`;
+export function otpEmail(params: { purpose: string; otp: string; expiresInMinutes: number }): RenderedEmail {
+  const subject = 'Your Placenet verification code';
   const html = layout({
-    heading: 'Verify your email address',
-    intro: `Use the code below to continue with your ${escapeHtml(params.purpose)}.`,
+    heading: 'Your verification code',
+    intro: `Enter this code to continue with your ${escapeHtml(params.purpose)}.`,
     code: { label: 'Verification code', value: params.otp },
-    paragraphs: [
-      `This code expires in ${params.expiresInMinutes} minutes and can be used once.`,
-      'If you did not request this, you can ignore this email — no account will be created.',
-    ],
-    note: 'Campus Connect will never ask you for this code by phone, chat or email.',
+    paragraphs: [`It expires in ${params.expiresInMinutes} minutes and can be used once.`],
+    note: 'Placenet will never ask you for this code by phone, chat or email.',
   });
   const text = [
-    'Verify your email address',
+    'Your verification code',
     '',
-    `Your ${params.purpose} verification code is: ${params.otp}`,
+    `${params.otp}`,
     '',
     `This code expires in ${params.expiresInMinutes} minutes and can be used once.`,
-    'If you did not request this, you can ignore this email.',
+    'If you did not request it, you can ignore this email.',
   ].join('\n');
   return { subject, html, text };
 }
 
 export function registrationLinkEmail(params: {
-  purpose: string;
   displayName: string;
   link: string;
   expiresInMinutes: number;
 }): RenderedEmail {
-  const subject = `Finish your Campus Connect ${params.purpose}`;
+  const subject = 'Finish setting up your Placenet account';
   const html = layout({
-    heading: 'Your email is verified',
-    intro: `Continue registering <strong>${escapeHtml(params.displayName)}</strong> on Campus Connect.`,
-    paragraphs: [
-      `This link expires in ${params.expiresInMinutes} minutes and can only be used once.`,
-    ],
-    button: { label: 'Continue registration', url: params.link },
-    note: 'If you did not request this, ignore this email and nothing will be created.',
+    heading: "You're almost there",
+    intro: `One more step to finish setting up <strong>${escapeHtml(params.displayName)}</strong>.`,
+    paragraphs: [`This link is valid for ${params.expiresInMinutes} minutes and works once.`],
+    button: { label: 'Continue', url: params.link },
+    note: 'If you did not request this, ignore this email — nothing will be created.',
   });
   const text = [
-    'Your email is verified',
+    "You're almost there",
     '',
-    `Continue registering ${params.displayName}:`,
+    `Continue setting up ${params.displayName}:`,
     params.link,
     '',
-    `This link expires in ${params.expiresInMinutes} minutes and can only be used once.`,
+    `This link is valid for ${params.expiresInMinutes} minutes and works once.`,
   ].join('\n');
   return { subject, html, text };
 }
@@ -169,26 +163,26 @@ export function instituteWelcomeEmail(params: {
   studentCode: string;
   loginUrl: string;
 }): RenderedEmail {
-  const subject = `Campus Connect is ready for ${params.instituteName}`;
+  const subject = `Welcome to Placenet, ${params.instituteName}`;
   const html = layout({
-    heading: 'Your institute is registered',
-    intro: `<strong>${escapeHtml(params.instituteName)}</strong> is now on Campus Connect.`,
+    heading: 'Your institute is on Placenet',
+    intro: `<strong>${escapeHtml(params.instituteName)}</strong> is ready to go.`,
     paragraphs: [
       `Your administrator username is <strong>${escapeHtml(params.username)}</strong>.`,
-      'Share the student verification code below with your students. They need it to register, and only your administrators can see it.',
+      'Share the code below with your students so they can join. It is yours alone to distribute.',
     ],
-    code: { label: 'Institute student code', value: params.studentCode },
-    button: { label: 'Open your dashboard', url: params.loginUrl },
-    note: 'Keep this code private. You can view it again, or rotate it, from Institute settings. Rotating it only affects future student registrations.',
+    code: { label: 'Institute code', value: params.studentCode },
+    button: { label: 'Open your workspace', url: params.loginUrl },
+    note: 'You can see this code again at any time in Settings, and generate a new one if it spreads too widely.',
   });
   const text = [
-    'Your institute is registered',
+    'Your institute is on Placenet',
     '',
-    `${params.instituteName} is now on Campus Connect.`,
+    `${params.instituteName} is ready to go.`,
     `Administrator username: ${params.username}`,
     '',
-    `Institute student code: ${params.studentCode}`,
-    'Share this code with your students. Keep it private; you can rotate it from Institute settings.',
+    `Institute code: ${params.studentCode}`,
+    'Share this code with your students. You can see it again in Settings and generate a new one there.',
     '',
     `Sign in: ${params.loginUrl}`,
   ].join('\n');
@@ -196,17 +190,17 @@ export function instituteWelcomeEmail(params: {
 }
 
 export function recruiterWelcomeEmail(params: { companyName: string; username: string; loginUrl: string }): RenderedEmail {
-  const subject = `Your Campus Connect recruiter account is ready`;
+  const subject = 'Welcome to Placenet';
   const html = layout({
     heading: 'Your recruiter account is ready',
-    intro: `<strong>${escapeHtml(params.companyName)}</strong> can now send hiring requests to any registered institute.`,
+    intro: `<strong>${escapeHtml(params.companyName)}</strong> can now send hiring requests to any institute on Placenet.`,
     paragraphs: [`Your username is <strong>${escapeHtml(params.username)}</strong>.`],
-    button: { label: 'Open your dashboard', url: params.loginUrl },
+    button: { label: 'Open your workspace', url: params.loginUrl },
   });
   const text = [
     'Your recruiter account is ready',
     '',
-    `${params.companyName} can now send hiring requests to any registered institute.`,
+    `${params.companyName} can now send hiring requests to any institute on Placenet.`,
     `Username: ${params.username}`,
     '',
     `Sign in: ${params.loginUrl}`,
@@ -215,31 +209,27 @@ export function recruiterWelcomeEmail(params: { companyName: string; username: s
 }
 
 export function passwordResetEmail(params: { link: string; expiresInMinutes: number }): RenderedEmail {
-  const subject = 'Reset your Campus Connect password';
+  const subject = 'Reset your Placenet password';
   const html = layout({
     heading: 'Reset your password',
-    intro: 'Use the button below to choose a new password.',
-    paragraphs: [`This link expires in ${params.expiresInMinutes} minutes and can only be used once.`],
+    intro: 'Choose a new password using the button below.',
+    paragraphs: [`The link is valid for ${params.expiresInMinutes} minutes and works once.`],
     button: { label: 'Choose a new password', url: params.link },
-    note: 'If you did not request a password reset, no action is needed — your password stays unchanged.',
+    note: 'If you did not ask for this, no action is needed — your password stays the same.',
   });
   const text = [
     'Reset your password',
     '',
     params.link,
     '',
-    `This link expires in ${params.expiresInMinutes} minutes and can only be used once.`,
-    'If you did not request this, ignore this email.',
+    `This link is valid for ${params.expiresInMinutes} minutes and works once.`,
+    'If you did not ask for this, ignore this email.',
   ].join('\n');
   return { subject, html, text };
 }
 
-export function accountDeletedEmail(params: {
-  roleLabel: string;
-  email: string;
-  removedStudents: number;
-}): RenderedEmail {
-  const subject = 'Your Campus Connect account has been deleted';
+export function accountDeletedEmail(params: { roleLabel: string; email: string; removedStudents: number }): RenderedEmail {
+  const subject = 'Your Placenet account has been deleted';
   const paragraphs = [
     `The ${params.roleLabel} account registered to <strong>${escapeHtml(params.email)}</strong> and its profile data have been permanently deleted.`,
   ];
@@ -251,19 +241,19 @@ export function accountDeletedEmail(params: {
     );
   }
   paragraphs.push(
-    'Historical shortlist and hiring records that other people rely on are kept, but they no longer contain your personal details and show a notice instead of your name.',
+    'Records other people rely on are kept for their history, but they no longer include your personal details.',
     'This cannot be undone, and the account cannot be restored.',
   );
 
   const html = layout({
     heading: 'Your account has been deleted',
-    intro: 'This is a confirmation that the deletion you requested is complete.',
+    intro: 'This confirms that the deletion you requested is complete.',
     paragraphs,
-    note: 'If you did not request this, contact your placement cell immediately.',
+    note: 'If you did not request this, contact your placement team immediately.',
   });
 
   const text = [
-    'Your Campus Connect account has been deleted',
+    'Your account has been deleted',
     '',
     `The ${params.roleLabel} account registered to ${params.email} and its profile data have been permanently deleted.`,
     ...(params.removedStudents > 0
@@ -273,10 +263,10 @@ export function accountDeletedEmail(params: {
           } also been deleted.`,
         ]
       : []),
-    'Historical shortlist and hiring records are kept without your personal details.',
+    'Records other people rely on are kept without your personal details.',
     'This cannot be undone, and the account cannot be restored.',
     '',
-    'If you did not request this, contact your placement cell immediately.',
+    'If you did not request this, contact your placement team immediately.',
   ].join('\n');
 
   return { subject, html, text };
@@ -289,18 +279,20 @@ export function hiringRequestInstituteEmail(params: {
   roleCount: number;
   link: string;
 }): RenderedEmail {
-  const subject = `New hiring request from ${params.recruiterName}`;
+  const subject = `New request from ${params.recruiterName}`;
   const html = layout({
-    heading: 'A recruiter sent you a hiring request',
-    intro: `<strong>${escapeHtml(params.recruiterName)}</strong> submitted “${escapeHtml(params.requestTitle)}” to ${escapeHtml(params.instituteName)}.`,
-    paragraphs: [`The request contains ${params.roleCount} role${params.roleCount === 1 ? '' : 's'} with structured eligibility criteria.`],
+    heading: 'New hiring request',
+    intro: `<strong>${escapeHtml(params.recruiterName)}</strong> sent “${escapeHtml(params.requestTitle)}” to ${escapeHtml(params.instituteName)}.`,
+    paragraphs: [
+      `${params.roleCount} role${params.roleCount === 1 ? '' : 's'}, with criteria you can check before approving.`,
+    ],
     button: { label: 'Review the request', url: params.link },
-    note: 'Only approved requests can be shortlisted and dispatched to students.',
+    note: 'Shortlisting opens once you approve the request.',
   });
   const text = [
-    `New hiring request from ${params.recruiterName}`,
+    'New hiring request',
     '',
-    `${params.recruiterName} submitted "${params.requestTitle}" to ${params.instituteName}.`,
+    `${params.recruiterName} sent "${params.requestTitle}" to ${params.instituteName}.`,
     `Roles: ${params.roleCount}`,
     '',
     `Review: ${params.link}`,
@@ -314,15 +306,15 @@ export function hiringRequestRecruiterEmail(params: {
   requestTitle: string;
   link: string;
 }): RenderedEmail {
-  const subject = `Request sent to ${params.instituteName}`;
+  const subject = `Sent to ${params.instituteName}`;
   const html = layout({
-    heading: 'Your hiring request was submitted',
+    heading: 'Your request is on its way',
     intro: `“${escapeHtml(params.requestTitle)}” was sent to <strong>${escapeHtml(params.instituteName)}</strong>.`,
-    paragraphs: ['You will be notified here when the institute reviews it.'],
+    paragraphs: ["We'll let you know as soon as they review it."],
     button: { label: 'Track the request', url: params.link },
   });
   const text = [
-    'Your hiring request was submitted',
+    'Your request is on its way',
     '',
     `"${params.requestTitle}" was sent to ${params.instituteName}.`,
     '',
@@ -340,9 +332,9 @@ export function requestStatusRecruiterEmail(params: {
 }): RenderedEmail {
   const subject = `${params.instituteName}: “${params.requestTitle}” ${params.statusLabel.toLowerCase()}`;
   const html = layout({
-    heading: `Request ${params.statusLabel.toLowerCase()}`,
+    heading: `Your request was ${params.statusLabel.toLowerCase()}`,
     intro: `<strong>${escapeHtml(params.instituteName)}</strong> reviewed “${escapeHtml(params.requestTitle)}”.`,
-    paragraphs: params.note ? [`Note from the institute: ${escapeHtml(params.note)}`] : [],
+    paragraphs: params.note ? [`Their note: ${escapeHtml(params.note)}`] : [],
     button: { label: 'Open the request', url: params.link },
   });
   const text = [
@@ -365,23 +357,153 @@ export function shortlistStudentEmail(params: {
   registrationUrl: string;
   link: string;
 }): RenderedEmail {
-  const subject = `You were shortlisted for ${params.roleTitle}`;
+  const subject = `You've been shortlisted for ${params.roleTitle}`;
   const html = layout({
-    heading: `You were shortlisted for ${escapeHtml(params.roleTitle)}`,
-    intro: `Hello ${escapeHtml(params.studentName)}, <strong>${escapeHtml(params.recruiterName)}</strong> shortlisted you through ${escapeHtml(params.instituteName)}.`,
+    heading: "You're on the shortlist",
+    intro: `Hi ${escapeHtml(params.studentName)}, <strong>${escapeHtml(params.recruiterName)}</strong> has shortlisted you for ${escapeHtml(params.roleTitle)} through ${escapeHtml(params.instituteName)}.`,
     paragraphs: [`<span style="white-space:pre-line;">${escapeHtml(params.message)}</span>`],
-    button: { label: 'View the notification', url: params.link },
-    note: 'This is a college nomination, not a job offer. Complete the recruiter’s own application using the link in your Campus Connect notification.',
+    button: { label: 'View the details', url: params.link },
+    note: "This is a nomination, not an offer. Apply through the recruiter's own link, which you'll find in your Placenet notification.",
   });
   const text = [
-    `You were shortlisted for ${params.roleTitle}`,
+    `You've been shortlisted for ${params.roleTitle}`,
     '',
     params.message,
     '',
-    `View the notification: ${params.link}`,
+    `View the details: ${params.link}`,
     `Apply: ${params.registrationUrl}`,
   ].join('\n');
   return { subject, html, text };
 }
 
-export { stripTags };
+export function onboardingReceivedEmail(params: { studentName: string; instituteName: string }): RenderedEmail {
+  const subject = `Your request to join ${params.instituteName}`;
+  const html = layout({
+    heading: 'Your request is with the placement team',
+    intro: `Thanks, ${escapeHtml(params.studentName)}. Your request to join <strong>${escapeHtml(params.instituteName)}</strong> has been sent.`,
+    paragraphs: ["They'll review it and let you know as soon as there's a decision."],
+    note: 'If nobody reviews it within 14 days, the request closes on its own and you can apply again.',
+  });
+  const text = [
+    'Your request is with the placement team',
+    '',
+    `Your request to join ${params.instituteName} has been sent.`,
+    "They'll review it and let you know as soon as there's a decision.",
+    'If nobody reviews it within 14 days, the request closes on its own and you can apply again.',
+  ].join('\n');
+  return { subject, html, text };
+}
+
+export function onboardingApprovedEmail(params: {
+  studentName: string;
+  instituteName: string;
+  loginUrl: string;
+}): RenderedEmail {
+  const subject = `You're in — ${params.instituteName}`;
+  const html = layout({
+    heading: 'Your account is ready',
+    intro: `Welcome, ${escapeHtml(params.studentName)}. The placement team at <strong>${escapeHtml(params.instituteName)}</strong> approved your request.`,
+    paragraphs: ['Sign in with your email address and the password you chose when you applied.'],
+    button: { label: 'Sign in to Placenet', url: params.loginUrl },
+    note: 'Your next step is to complete your profile so the placement team can put you forward for the right roles.',
+  });
+  const text = [
+    'Your account is ready',
+    '',
+    `The placement team at ${params.instituteName} approved your request.`,
+    'Sign in with your email address and the password you chose when you applied.',
+    '',
+    params.loginUrl,
+  ].join('\n');
+  return { subject, html, text };
+}
+
+export function onboardingRejectedEmail(params: { studentName: string; instituteName: string }): RenderedEmail {
+  const subject = 'An update on your request';
+  const html = layout({
+    heading: "Your request wasn't approved",
+    intro: `The placement team at <strong>${escapeHtml(params.instituteName)}</strong> reviewed your request and could not approve it this time.`,
+    paragraphs: ['If you think this is a mistake, contact the placement team directly.'],
+  });
+  const text = [
+    "Your request wasn't approved",
+    '',
+    `The placement team at ${params.instituteName} reviewed your request and could not approve it this time.`,
+    'If you think this is a mistake, contact the placement team directly.',
+  ].join('\n');
+  return { subject, html, text };
+}
+
+export function onboardingExpiredEmail(params: { studentName: string; instituteName: string }): RenderedEmail {
+  const subject = 'Your request has closed';
+  const html = layout({
+    heading: 'Your request expired',
+    intro: `The placement team at <strong>${escapeHtml(params.instituteName)}</strong> didn't get to your request within 14 days, so it has closed.`,
+    paragraphs: [`Nothing is wrong with your application, ${escapeHtml(params.studentName)} — you can apply again whenever you're ready.`],
+  });
+  const text = [
+    'Your request expired',
+    '',
+    `The placement team at ${params.instituteName} didn't get to your request within 14 days, so it has closed.`,
+    'You can apply again whenever you are ready.',
+  ].join('\n');
+  return { subject, html, text };
+}
+
+export function deletionScheduledEmail(params: { roleLabel: string; deletionDate: string }): RenderedEmail {
+  const subject = 'Your account is scheduled for deletion';
+  const html = layout({
+    heading: 'Deletion scheduled',
+    intro: `Your ${escapeHtml(params.roleLabel)} account is scheduled for deletion on <strong>${escapeHtml(params.deletionDate)}</strong>.`,
+    paragraphs: ['Nothing has been removed yet, and your data stays exactly as it is until that date.'],
+    note: `Changed your mind? Sign in before ${escapeHtml(params.deletionDate)} and choose “Keep my account”.`,
+  });
+  const text = [
+    'Deletion scheduled',
+    '',
+    `Your ${params.roleLabel} account is scheduled for deletion on ${params.deletionDate}.`,
+    'Nothing has been removed yet, and your data stays exactly as it is until that date.',
+    '',
+    `Changed your mind? Sign in before ${params.deletionDate} and choose "Keep my account".`,
+  ].join('\n');
+  return { subject, html, text };
+}
+
+export function studentRemovalScheduledEmail(params: {
+  studentName: string;
+  instituteName: string;
+  deletionDate: string;
+}): RenderedEmail {
+  const subject = 'Your student account is scheduled for removal';
+  const html = layout({
+    heading: 'Your account is scheduled for removal',
+    intro: `The placement team at <strong>${escapeHtml(params.instituteName)}</strong> has scheduled your account for removal on <strong>${escapeHtml(params.deletionDate)}</strong>.`,
+    paragraphs: [`Nothing has been removed yet, ${escapeHtml(params.studentName)}.`],
+    note: `If this is unexpected, contact your placement team before ${escapeHtml(params.deletionDate)}. They can restore your account.`,
+  });
+  const text = [
+    'Your account is scheduled for removal',
+    '',
+    `The placement team at ${params.instituteName} has scheduled your account for removal on ${params.deletionDate}.`,
+    'Nothing has been removed yet.',
+    '',
+    `If this is unexpected, contact your placement team before ${params.deletionDate}. They can restore your account.`,
+  ].join('\n');
+  return { subject, html, text };
+}
+
+export function studentRemovalConfirmedEmail(params: { studentName: string; instituteName: string }): RenderedEmail {
+  const subject = `${params.studentName}'s account has been removed`;
+  const html = layout({
+    heading: 'Student account removed',
+    intro: `The scheduled removal of <strong>${escapeHtml(params.studentName)}</strong> from ${escapeHtml(params.instituteName)} is complete.`,
+    paragraphs: ['Their profile and personal data have been deleted. Historical records keep the role they were part of, without their details.'],
+  });
+  const text = [
+    'Student account removed',
+    '',
+    `The scheduled removal of ${params.studentName} from ${params.instituteName} is complete.`,
+    'Their profile and personal data have been deleted. Historical records keep the role they were part of, without their details.',
+  ].join('\n');
+  return { subject, html, text };
+}

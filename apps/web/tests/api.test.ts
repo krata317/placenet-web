@@ -10,7 +10,7 @@ const jsonResponse = (body: unknown, status = 200): Response =>
 
 describe('api client', () => {
   beforeEach(() => {
-    document.cookie = 'cc.csrf=test-csrf-token';
+    document.cookie = 'placenet.csrf=test-csrf-token';
   });
 
   afterEach(() => {
@@ -54,7 +54,7 @@ describe('api client', () => {
       ),
     );
 
-    const error = await api.post('/auth/register/student', {}).catch((caught: unknown) => caught);
+    const error = await api.post('/auth/onboarding', {}).catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(ApiError);
     const apiError = error as ApiError;
@@ -85,7 +85,7 @@ describe('api client', () => {
       vi.fn(async () => jsonResponse({ error: { code: 'CONFLICT', message: 'An account with this email address already exists.' } }, 409)),
     );
 
-    const error = (await api.post('/auth/register/student', {}).catch((caught: unknown) => caught)) as ApiError;
+    const error = (await api.post('/auth/onboarding', {}).catch((caught: unknown) => caught)) as ApiError;
 
     expect(error.status).toBe(409);
     expect(errorMessage(error)).toBe('An account with this email address already exists.');

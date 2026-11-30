@@ -1,6 +1,7 @@
-import type { InstituteSummary } from '@campusconnect/shared';
+import type { InstituteSettings, InstituteSummary, StudentCodeResult, StudentCodeReveal } from '@placenet/shared';
 import { instituteRepository } from '../repositories/institute.repository';
-import { generateStudentCode, hashStudentCode } from '../lib/tokens';
+import { generateStudentCode } from '../lib/tokens';
+import { decryptSecret } from '../lib/crypto';
 import { notFound } from '../lib/errors';
 
 export const instituteService = {
@@ -9,14 +10,10 @@ export const instituteService = {
     return instituteRepository.listActive();
   },
 
-  async count(): Promise<number> {
-    return instituteRepository.count();
-  },
-
-  /** Settings view: the code itself is never returned, only when it last changed. */
-  async getSettings(instituteId: string) {
+  /** Settings view. The code itself is served by `revealStudentCode`. */
+  async getSettings(instituteId: string): Promise<InstituteSettings> {
     const institute = await instituteRepository.findById(instituteId);
-    if (!institute) throw notFound('Institute not found');
+    if (!institute) throw notFound("We couldn't find that institute.");
     return {
       id: institute.id,
       aisheCode: institute.aisheCode,
@@ -34,25 +31,36 @@ export const instituteService = {
   async updateProfile(
     instituteId: string,
     changes: { website: string | null; contactEmail: string | null; contactPhone: string | null },
-  ) {
+  ): Promise<InstituteSettings> {
     const updated = await instituteRepository.updateProfile(instituteId, changes);
-    if (!updated) throw notFound('Institute not found');
+    if (!updated) throw notFound("We couldn't find that institute.");
     return this.getSettings(instituteId);
   },
 
   /**
-   * Issues a new shared student code and returns it once, in plaintext, to the
-   * authenticated administrator. Only the hash is stored. Students who already
-   * registered keep their accounts and institute affiliation.
+   * Issues a new shared student code. The hash verifies it and an encrypted copy
+   * lets an admin reveal it later. Students who already registered keep their
+   * accounts and institute affiliation.
    */
-  async rotateStudentCode(instituteId: string): Promise<{ code: string; updatedAt: string }> {
+  async rotateStudentCode(instituteId: string): Promise<StudentCodeResult> {
     const institute = await instituteRepository.findById(instituteId);
-    if (!institute) throw notFound('Institute not found');
+    if (!institute) throw notFound("We couldn't find that institute.");
 
     const code = generateStudentCode();
-    await instituteRepository.setStudentCode(instituteId, hashStudentCode(instituteId, code));
+    await instituteRepository.setStudentCode(instituteId, code);
     const refreshed = await instituteRepository.findById(instituteId);
 
     return { code, updatedAt: refreshed?.studentCodeUpdatedAt ?? new Date().toISOString() };
+  },
+
+  /** Reveals the current code to an authenticated administrator. */
+  async revealStudentCode(instituteId: string): Promise<StudentCodeReveal> {
+    const institute = await instituteRepository.findById(instituteId);
+    if (!institute) throw notFound("We couldn't find that institute.");
+
+    return {
+      code: decryptSecret(institute.studentCodeEnc),
+      updatedAt: institute.studentCodeUpdatedAt,
+    };
   },
 };

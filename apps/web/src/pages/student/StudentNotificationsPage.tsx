@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing } from 'lucide-react';
-import type { NotificationRecord } from '@campusconnect/shared';
+import type { NotificationPage } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { dashboardQueryKey, notificationsQueryKey } from '@/hooks/useStudent';
 import { Badge } from '@/components/ui/badge';
@@ -9,14 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Alert, EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui/feedback';
 import { NotificationItem } from '@/components/student/NotificationItem';
-
-interface NotificationPage {
-  items: NotificationRecord[];
-  total: number;
-  page: number;
-  pageSize: number;
-  unread: number;
-}
 
 const PAGE_SIZE = 10;
 
@@ -26,9 +18,18 @@ export const StudentNotificationsPage = () => {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   const notifications = useQuery({
-    queryKey: [...notificationsQueryKey, page],
-    queryFn: () => api.get<NotificationPage>(`/student/me/notifications?page=${page}&pageSize=${PAGE_SIZE}`),
+    queryKey: [...notificationsQueryKey, page, filter],
+    queryFn: () =>
+      api.get<NotificationPage>(
+        `/student/me/notifications?page=${page}&pageSize=${PAGE_SIZE}&unreadOnly=${filter === 'unread' ? 'true' : 'false'}`,
+      ),
   });
+
+  const changeFilter = (next: 'all' | 'unread') => {
+    setFilter(next);
+    // A different filter is a different list, so start from its first page.
+    setPage(1);
+  };
 
   const markRead = useMutation({
     mutationFn: (id: string) => api.post<{ ok: boolean }>(`/student/me/notifications/${id}/read`),
@@ -38,17 +39,22 @@ export const StudentNotificationsPage = () => {
     },
   });
 
+  // Marking the last unread item on the final page read shortens the list, so
+  // step back instead of leaving the student on an empty page.
+  const totalPages = notifications.data ? Math.max(1, Math.ceil(notifications.data.total / PAGE_SIZE)) : 1;
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
   if (notifications.isLoading) return <LoadingState label="Loading notifications" />;
   if (notifications.isError) return <ErrorState message={errorMessage(notifications.error)} onRetry={() => notifications.refetch()} />;
 
   const data = notifications.data as NotificationPage;
-  const visible = filter === 'unread' ? data.items.filter((item) => !item.readAt) : data.items;
-  const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Placement notifications"
+        title="Notifications"
         description="Notifications are created only when the placement cell confirms a shortlist for a specific role."
         actions={<Badge variant={data.unread > 0 ? 'warning' : 'outline'}>{data.unread} unread</Badge>}
       />
@@ -58,7 +64,7 @@ export const StudentNotificationsPage = () => {
           <button
             key={value}
             type="button"
-            onClick={() => setFilter(value)}
+            onClick={() => changeFilter(value)}
             className={
               filter === value
                 ? 'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground'
@@ -75,22 +81,20 @@ export const StudentNotificationsPage = () => {
       {data.total === 0 ? (
         <Card>
           <CardContent>
-            <EmptyState
-              icon={<BellRing className="h-6 w-6" />}
-              title="No notifications yet"
-              description="You will see a notification here once the placement cell shortlists you for a role and confirms the dispatch."
-            />
-          </CardContent>
-        </Card>
-      ) : visible.length === 0 ? (
-        <Card>
-          <CardContent>
-            <EmptyState title="Nothing unread" description="Every notification on this page has already been read." />
+            {filter === 'unread' ? (
+              <EmptyState title="Nothing unread" description="Every notification has already been read." />
+            ) : (
+              <EmptyState
+                icon={<BellRing className="h-6 w-6" />}
+                title="No notifications yet"
+                description="You will see a notification here once the placement cell shortlists you for a role and confirms the dispatch."
+              />
+            )}
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-3">
-          {visible.map((notification) => (
+          {data.items.map((notification) => (
             <NotificationItem
               key={notification.id}
               notification={notification}

@@ -3,9 +3,9 @@ import { ZodError } from 'zod';
 import { AppError } from '../lib/errors';
 import { logger } from '../lib/logger';
 
-export const notFoundHandler = (req: Request, res: Response) => {
+export const notFoundHandler = (_req: Request, res: Response) => {
   res.status(404).json({
-    error: { code: 'NOT_FOUND', message: `No API route matches ${req.method} ${req.originalUrl}` },
+    error: { code: 'NOT_FOUND', message: "We couldn't find that resource." },
   });
 };
 
@@ -45,6 +45,6 @@ export const errorHandler = (error: unknown, req: Request, res: Response, next: 
   });
 
   res.status(500).json({
-    error: { code: 'INTERNAL_ERROR', message: 'Something went wrong on the server. Please try again.' },
+    error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
   });
 };

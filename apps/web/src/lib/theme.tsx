@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 export type Theme = 'light' | 'dark';
 
-const STORAGE_KEY = 'cc-theme';
+const STORAGE_KEY = 'placenet-theme';
 
 interface ThemeContextValue {
   theme: Theme;
@@ -59,9 +59,11 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
+  // Read the live value, not storage: a browser that blocks localStorage would
+  // otherwise report "light" forever and the toggle would appear stuck.
   const toggleTheme = useCallback(() => {
-    setTheme(readStoredTheme() === 'dark' ? 'light' : 'dark');
-  }, [setTheme]);
+    setTheme(theme === 'dark' ? 'light' : 'dark');
+  }, [setTheme, theme]);
 
   const value = useMemo(() => ({ theme, setTheme, toggleTheme }), [theme, setTheme, toggleTheme]);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RequestStatus } from '@campusconnect/shared';
+import type { RequestStatus } from '@placenet/shared';
 import { canEdit, canSubmit, requiresNote, resolveReviewTransition, statusText } from '../../src/services/requestWorkflow';
 
 const ALL_STATUSES: RequestStatus[] = ['DRAFT', 'SUBMITTED', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED'];

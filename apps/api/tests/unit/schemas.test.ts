@@ -9,7 +9,7 @@ import {
   passwordSchema,
   reviewDecisionSchema,
   undergradSchema,
-} from '@campusconnect/shared';
+} from '@placenet/shared';
 
 /** Collects the field paths that failed validation, for readable assertions. */
 const errorPaths = (result: { success: boolean; error?: { issues: { path: (string | number)[] }[] } }): string[] =>

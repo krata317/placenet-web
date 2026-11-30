@@ -1,7 +1,7 @@
 import { closeDriver, getNeo4jConfig, verifyConnectivity } from '../db/neo4j';
 import { instituteRepository } from '../repositories/institute.repository';
 import { findInstitution } from '../data/aishe';
-import { generateStudentCode, hashStudentCode } from '../lib/tokens';
+import { generateStudentCode } from '../lib/tokens';
 import { hashPassword } from '../lib/password';
 import { initializeSchema } from '../db/schema';
 
@@ -78,7 +78,7 @@ async function main(): Promise<number> {
   }
 
   // Re-key the code hash now that the institute id exists.
-  await instituteRepository.setStudentCode(created.instituteId, hashStudentCode(created.instituteId, studentCode));
+  await instituteRepository.setStudentCode(created.instituteId, studentCode);
 
   console.log('\nSeeded institute:');
   console.log(`  ${institution.name}`);

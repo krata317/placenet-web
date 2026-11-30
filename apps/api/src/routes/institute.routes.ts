@@ -3,19 +3,27 @@ import { z } from 'zod';
 import {
   dispatchSchema,
   instituteProfileSchema,
+  onboardingDecisionSchema,
   paginationSchema,
+  removeStudentSchema,
   reviewDecisionSchema,
+  rollNumberUpdateSchema,
   shortlistSchema,
   skillCreateSchema,
   skillUpdateSchema,
-} from '@campusconnect/shared';
+} from '@placenet/shared';
 import { instituteService } from '../services/institute.service';
 import { instituteAdminService } from '../services/instituteAdmin.service';
+import { onboardingService } from '../services/onboarding.service';
+import { accountDeletionService } from '../services/accountDeletion.service';
 import { requestService } from '../services/request.service';
 import { shortlistService } from '../services/shortlist.service';
 import { skillService } from '../services/skill.service';
+import { banRepository } from '../repositories/ban.repository';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
+import { toCsv, withBom } from '../lib/csv';
 import { currentInstituteId, currentUser, requireAuth, requireRole } from '../middleware/auth';
+import { verificationLimiter } from '../middleware/rateLimit';
 
 const idParams = z.object({ id: z.string().min(1) });
 const roleParams = z.object({ roleId: z.string().min(1) });
@@ -25,7 +33,9 @@ const requestQuery = z.object({
   q: z.string().trim().max(120).default(''),
 });
 
-const candidateQuery = z.object({
+const candidateQuery = paginationSchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  q: z.string().trim().max(120).default(''),
   eligibleOnly: z
     .union([z.literal('true'), z.literal('false')])
     .optional()
@@ -52,7 +62,7 @@ institutePublicRouter.get(
   asyncHandler(async (req, res) => {
     const { id } = parseBody(idParams, req.params);
     const items = await skillService.listActive(id);
-    res.json({ items: items.map((skill) => ({ id: skill.id, name: skill.name })) });
+    res.json({ items: items.map((skill) => ({ id: skill.id, name: skill.name, active: skill.active })) });
   }),
 );
 
@@ -97,11 +107,65 @@ instituteRouter.post(
   }),
 );
 
+/** Reveals the current code to an authenticated administrator. */
+instituteRouter.get(
+  '/settings/student-code',
+  asyncHandler(async (req, res) => {
+    res.json(await instituteService.revealStudentCode(currentInstituteId(req)));
+  }),
+);
+
 instituteRouter.get(
   '/students',
   asyncHandler(async (req, res) => {
     const query = parseQuery(paginationSchema.extend({ q: z.string().trim().max(120).default('') }), req.query);
     res.json(await instituteAdminService.listStudents(currentInstituteId(req), query));
+  }),
+);
+
+/** Full directory as CSV, honouring the same search as the page. */
+instituteRouter.get(
+  '/students/export',
+  asyncHandler(async (req, res) => {
+    const query = parseQuery(z.object({ q: z.string().trim().max(120).default('') }), req.query);
+    const items = await instituteAdminService.exportStudents(currentInstituteId(req), query.q);
+
+    const csv = toCsv(
+      [
+        'Registration no.',
+        'Full name',
+        'Email',
+        'Undergraduate degree',
+        'Branch',
+        'Graduation year',
+        'Score',
+        'Active backlogs',
+        'Skills',
+        'Joined',
+        'Status',
+      ],
+      items.map((item) => [
+        item.rollNumber,
+        item.fullName,
+        item.email,
+        item.undergradDegree,
+        item.undergradBranch,
+        item.undergradPassingYear,
+        item.undergradScoreType === 'CGPA'
+          ? `${item.undergradScoreValue ?? ''} / ${item.undergradScoreScale ?? ''} CGPA`
+          : item.undergradScoreValue !== null
+            ? `${item.undergradScoreValue}%`
+            : null,
+        item.activeBacklogs,
+        item.skillCount,
+        item.createdAt.slice(0, 10),
+        item.pendingDeletion ? 'Leaving' : 'Active',
+      ]),
+    );
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="students.csv"');
+    res.send(withBom(csv));
   }),
 );
 
@@ -113,11 +177,105 @@ instituteRouter.get(
   }),
 );
 
-instituteRouter.get(
-  '/students/:id/notifications',
+/** Corrects a registration number on an active student. */
+instituteRouter.patch(
+  '/students/:id',
   asyncHandler(async (req, res) => {
     const { id } = parseBody(idParams, req.params);
-    res.json(await instituteAdminService.studentNotifications(currentInstituteId(req), id));
+    const body = parseBody(rollNumberUpdateSchema, req.body);
+    await instituteAdminService.updateStudentRollNumber(currentInstituteId(req), id, body.rollNumber);
+    res.json({ ok: true });
+  }),
+);
+
+/** The institute removes a student: password + DELETE, then a 14-day window. */
+instituteRouter.post(
+  '/students/:id/schedule-deletion',
+  verificationLimiter,
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    const body = parseBody(removeStudentSchema, req.body);
+    const result = await accountDeletionService.removeStudent(currentUser(req), id, body.password);
+    res.json(result);
+  }),
+);
+
+/** Cancels a student's scheduled removal. */
+instituteRouter.post(
+  '/students/:id/restore',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    await accountDeletionService.restoreStudent(currentUser(req), id);
+    res.json({ ok: true });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Student onboarding requests
+// ---------------------------------------------------------------------------
+
+instituteRouter.get(
+  '/onboarding',
+  asyncHandler(async (req, res) => {
+    const query = parseQuery(z.object({ q: z.string().trim().max(120).default('') }), req.query);
+    res.json({ items: await onboardingService.list(currentInstituteId(req), query.q) });
+  }),
+);
+
+/** Approves several requests at once; each result is reported separately. */
+instituteRouter.post(
+  '/onboarding/approve',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }), req.body);
+    res.json(await onboardingService.approveMany(currentUser(req).id, currentInstituteId(req), body.ids));
+  }),
+);
+
+/** Corrects the number on a request before approving it. */
+instituteRouter.patch(
+  '/onboarding/:id',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    const body = parseBody(rollNumberUpdateSchema, req.body);
+    await onboardingService.updateRollNumber(currentInstituteId(req), id, body.rollNumber);
+    res.json({ ok: true });
+  }),
+);
+
+instituteRouter.post(
+  '/onboarding/:id/decision',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    const body = parseBody(onboardingDecisionSchema, req.body);
+    const result = await onboardingService.decide({
+      adminId: currentUser(req).id,
+      instituteId: currentInstituteId(req),
+      requestId: id,
+      action: body.action,
+      note: body.note ?? null,
+      block: body.block ?? false,
+    });
+    res.json(result);
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Blocked addresses
+// ---------------------------------------------------------------------------
+
+instituteRouter.get(
+  '/banned-emails',
+  asyncHandler(async (req, res) => {
+    res.json({ items: await banRepository.list(currentInstituteId(req)) });
+  }),
+);
+
+instituteRouter.delete(
+  '/banned-emails/:id',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    await banRepository.remove(currentInstituteId(req), id);
+    res.status(204).end();
   }),
 );
 
@@ -157,7 +315,14 @@ instituteRouter.get(
   asyncHandler(async (req, res) => {
     const { roleId } = parseBody(roleParams, req.params);
     const query = parseQuery(candidateQuery, req.query);
-    res.json(await shortlistService.getCandidates(roleId, currentInstituteId(req), query.eligibleOnly));
+    res.json(
+      await shortlistService.getCandidates(roleId, currentInstituteId(req), {
+        eligibleOnly: query.eligibleOnly,
+        q: query.q,
+        page: query.page,
+        pageSize: query.pageSize,
+      }),
+    );
   }),
 );
 
@@ -167,6 +332,31 @@ instituteRouter.get(
     const { roleId } = parseBody(roleParams, req.params);
     const items = await shortlistService.getShortlist(roleId, currentInstituteId(req));
     res.json({ items });
+  }),
+);
+
+instituteRouter.get(
+  '/roles/:roleId/shortlist/export',
+  asyncHandler(async (req, res) => {
+    const { roleId } = parseBody(roleParams, req.params);
+    const items = await shortlistService.getShortlist(roleId, currentInstituteId(req));
+
+    const csv = toCsv(
+      ['Registration no.', 'Full name', 'Email', 'Status', 'Shortlisted', 'Sent', 'Opened'],
+      items.map((item) => [
+        item.rollNumber,
+        item.fullName,
+        item.email,
+        item.status,
+        item.shortlistedAt?.slice(0, 10) ?? null,
+        item.dispatchedAt?.slice(0, 10) ?? null,
+        item.readAt?.slice(0, 10) ?? null,
+      ]),
+    );
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="shortlist.csv"');
+    res.send(withBom(csv));
   }),
 );
 

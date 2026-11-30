@@ -13,7 +13,7 @@ export const skillService = {
   },
 
   async listForAdmin(instituteId: string, q: string): Promise<SkillRow[]> {
-    return skillRepository.list(instituteId, { q, activeOnly: false });
+    return skillRepository.list(instituteId, { q: q.trim().toLowerCase(), activeOnly: false });
   },
 
   async create(instituteId: string, name: string): Promise<SkillRow> {
@@ -34,7 +34,7 @@ export const skillService = {
 
   async update(instituteId: string, id: string, changes: { name?: string; active?: boolean }): Promise<SkillRow> {
     const skill = await skillRepository.findById(id, instituteId);
-    if (!skill) throw notFound('Skill not found');
+    if (!skill) throw notFound("We couldn't find that skill.");
 
     if (changes.name !== undefined) {
       const nameKey = normalizeSkillKey(changes.name);
@@ -54,7 +54,7 @@ export const skillService = {
     }
 
     const updated = await skillRepository.findById(id, instituteId);
-    if (!updated) throw notFound('Skill not found');
+    if (!updated) throw notFound("We couldn't find that skill.");
     return updated;
   },
 };

@@ -11,7 +11,7 @@ import { env } from '../config/env';
  *    already safe; the same helper keeps the storage format uniform.
  */
 
-const pepper = `${env.SESSION_SECRET}:campusconnect`;
+const pepper = `${env.SESSION_SECRET}:placenet`;
 
 /** 6-digit numeric code, uniformly distributed. */
 export function generateOtp(): string {
@@ -70,8 +70,6 @@ function safeEqual(a: string, b: string): boolean {
   }
   return timingSafeEqual(left, right);
 }
-
-export const minutesFromNow = (minutes: number): string => new Date(Date.now() + minutes * 60 * 1000).toISOString();
 
 export const msFromNow = (ms: number): string => new Date(Date.now() + ms).toISOString();
 

@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { ShieldCheck } from 'lucide-react';
+import { Logo } from '@/components/brand';
 import { buttonVariants } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
-import { useCurrentUser } from '@/hooks/useAuth';
+import { useCurrentUser, dashboardPathFor } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
 const links = [
   { to: '/register/institute', label: 'For institutes' },
   { to: '/register/recruiter', label: 'For recruiters' },
-  { to: '/register/student', label: 'For students' },
+  { to: '/onboarding', label: 'For students' },
 ];
 
 export const PublicLayout = ({ children }: { children: ReactNode }) => {
@@ -17,24 +17,21 @@ export const PublicLayout = ({ children }: { children: ReactNode }) => {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/75 backdrop-blur-xl">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5 focus-visible:outline-none">
-            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <ShieldCheck className="h-4 w-4" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight text-foreground">Campus Connect</span>
+          <Link to="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Logo />
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Registration options">
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Audience">
             {links.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    isActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                    'rounded-lg px-3 py-2 text-[13px] font-medium transition-colors',
+                    isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                   )
                 }
               >
@@ -43,20 +40,17 @@ export const PublicLayout = ({ children }: { children: ReactNode }) => {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <ThemeToggle />
             {user ? (
-              <Link
-                to={user.role === 'STUDENT' ? '/student' : user.role === 'RECRUITER' ? '/recruiter' : '/institute'}
-                className={cn(buttonVariants({ size: 'sm' }))}
-              >
+              <Link to={dashboardPathFor(user.role)} className={cn(buttonVariants({ size: 'sm' }))}>
                 Open dashboard
               </Link>
             ) : (
               <>
                 <Link
                   to="/login"
-                  className="hidden rounded-md px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent sm:inline-flex"
+                  className="hidden rounded-lg px-3 py-2 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
                 >
                   Sign in
                 </Link>
@@ -71,19 +65,58 @@ export const PublicLayout = ({ children }: { children: ReactNode }) => {
 
       <div className="flex-1">{children}</div>
 
-      <footer className="border-t border-border bg-card">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>© {new Date().getFullYear()} Campus Connect · Campus placements for students, recruiters and institutes.</p>
-          <div className="flex flex-wrap items-center gap-4">
-            <Link to="/register/institute" className="hover:text-foreground">
-              Register an institute
-            </Link>
-            <Link to="/register/recruiter" className="hover:text-foreground">
-              Register as a recruiter
-            </Link>
-            <Link to="/login" className="hover:text-foreground">
-              Sign in
-            </Link>
+      <footer className="border-t border-border/70 bg-card/40">
+        <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6">
+          <div className="flex flex-col gap-10 sm:flex-row sm:items-start sm:justify-between">
+            <div className="max-w-xs space-y-3">
+              <Logo />
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                A shared workspace for campus hiring — from the first request to the final shortlist.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-10 sm:gap-16">
+              <div className="space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Get started</p>
+                <ul className="space-y-2 text-[13px]">
+                  <li>
+                    <Link to="/register/student" className="text-muted-foreground transition-colors hover:text-foreground">
+                      Students
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/register/recruiter" className="text-muted-foreground transition-colors hover:text-foreground">
+                      Recruiters
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/register/institute" className="text-muted-foreground transition-colors hover:text-foreground">
+                      Institutes
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+              <div className="space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Account</p>
+                <ul className="space-y-2 text-[13px]">
+                  <li>
+                    <Link to="/login" className="text-muted-foreground transition-colors hover:text-foreground">
+                      Sign in
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/forgot-password" className="text-muted-foreground transition-colors hover:text-foreground">
+                      Reset password
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-10 flex flex-col gap-2 border-t border-border/60 pt-6 text-[12px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <p>© {new Date().getFullYear()} Placenet. All rights reserved.</p>
+            <p>Built for placement teams, recruiters and students.</p>
           </div>
         </div>
       </footer>

@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { LogoMark } from '@/components/brand';
 
 interface Props {
   children: ReactNode;
@@ -34,28 +35,25 @@ export class ErrorBoundary extends Component<Props, State> {
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <div className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-center shadow-sm">
-          <h1 className="text-lg font-semibold text-foreground">Something went wrong on this page</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            The rest of Campus Connect is unaffected. Reload the page to try again — if it keeps happening, send this
-            message to your placement cell.
+        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-soft">
+          <LogoMark className="mx-auto h-10 w-10" />
+          <h1 className="mt-5 text-[18px] font-semibold tracking-[-0.02em] text-foreground">Something went wrong</h1>
+          <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
+            Reload the page to try again. If it keeps happening, let your placement team know.
           </p>
-          <p className="mt-3 break-words rounded-md border border-border bg-muted/50 px-3 py-2 text-left font-mono text-xs text-muted-foreground">
-            {error.message}
-          </p>
-          <div className="mt-4 flex justify-center gap-2">
+          <div className="mt-6 flex justify-center gap-2">
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              Reload page
+              Reload
             </button>
             <a
               href="/"
-              className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-10 items-center justify-center rounded-lg border border-input bg-card px-4 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              Go to homepage
+              Go home
             </a>
           </div>
         </div>

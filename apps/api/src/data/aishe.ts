@@ -19,7 +19,6 @@ export interface InstitutionRecord {
 type Row = [string, string, string, string];
 
 let byCode: Map<string, InstitutionRecord> | null = null;
-let searchIndex: { haystack: string; record: InstitutionRecord }[] | null = null;
 
 /**
  * The file lives at apps/api/assets/aishe.json. In development this module runs
@@ -74,26 +73,4 @@ export function findInstitution(input: string): InstitutionRecord | null {
 
 export function institutionCount(): number {
   return load().size;
-}
-
-/** Partial, case-insensitive search used by the registration form hint. */
-export function searchInstitutions(query: string, limit = 8): InstitutionRecord[] {
-  const term = query.trim().toLowerCase();
-  if (term.length < 3) return [];
-
-  if (!searchIndex) {
-    searchIndex = [...load().values()].map((record) => ({
-      record,
-      haystack: `${record.name} ${record.state} ${record.district}`.toLowerCase(),
-    }));
-  }
-
-  const results: InstitutionRecord[] = [];
-  for (const entry of searchIndex) {
-    if (entry.haystack.includes(term)) {
-      results.push(entry.record);
-      if (results.length >= limit) break;
-    }
-  }
-  return results;
 }

@@ -1,29 +1,11 @@
 import { readOne, readQuery, withTransaction, writeQuery } from '../db/neo4j';
 import { nowIso } from '../lib/ids';
 import { conflict, notFound } from '../lib/errors';
-import type { DispatchSummary, NotificationRecord } from '@campusconnect/shared';
-
-export interface ShortlistEntry {
-  studentId: string;
-  /** `null` when the student deleted their account. */
-  fullName: string | null;
-  /** `null` when the student deleted their account. */
-  email: string | null;
-  emailNotifications: boolean;
-  /** True for a tombstone left behind by a deleted student. */
-  deleted: boolean;
-  status: string;
-  shortlistedAt: string | null;
-  dispatchedAt: string | null;
-  notificationId: string | null;
-  readAt: string | null;
-}
+import type { DispatchSummary, NotificationRecord, ShortlistEntry } from '@placenet/shared';
 
 interface NotificationRow {
   notification: NotificationRecord;
 }
-
-export const notificationId = (roleId: string, studentId: string): string => `ntf_${roleId}_${studentId}`;
 
 export const shortlistRepository = {
   async listForRole(roleId: string, instituteId: string): Promise<ShortlistEntry[]> {
@@ -34,7 +16,7 @@ export const shortlistRepository = {
       `MATCH (s)-[r:SHORTLISTED_FOR]->(j:JobRole {id: $roleId, instituteId: $instituteId})
        WHERE s.instituteId = $instituteId AND (s:Student OR s:DeletedStudent)
        OPTIONAL MATCH (s)-[:RECEIVED]->(n:Notification)-[:ABOUT_ROLE]->(j)
-       RETURN s.id AS studentId, s.fullName AS fullName, s.email AS email,
+       RETURN s.id AS studentId, s.fullName AS fullName, s.rollNumber AS rollNumber, s.email AS email,
               coalesce(s.emailNotifications, true) AS emailNotifications,
               s:DeletedStudent AS deleted,
               coalesce(r.status, 'DRAFT') AS status, r.shortlistedAt AS shortlistedAt,
@@ -62,7 +44,7 @@ export const shortlistRepository = {
         instituteId,
       });
       if (roleCheck.records.length === 0) {
-        throw notFound('Job role not found');
+        throw notFound("We couldn't find that role.");
       }
       if (roleCheck.records[0]?.get('status') === 'DISPATCHED') {
         throw conflict('This role has already been dispatched. The shortlist is locked.');
@@ -117,7 +99,7 @@ export const shortlistRepository = {
 
       const record = context.records[0];
       if (!record) {
-        throw notFound('Job role not found');
+        throw notFound("We couldn't find that role.");
       }
       if (record.get('requestStatus') !== 'APPROVED') {
         throw conflict('Only approved hiring requests can be dispatched');
@@ -190,15 +172,22 @@ export const shortlistRepository = {
     });
   },
 
-  async listForStudent(studentId: string, instituteId: string, page: number, pageSize: number): Promise<NotificationRecord[]> {
+  async listForStudent(
+    studentId: string,
+    instituteId: string,
+    page: number,
+    pageSize: number,
+    unreadOnly = false,
+  ): Promise<NotificationRecord[]> {
     const skip = (page - 1) * pageSize;
     const rows = await readQuery<NotificationRow>(
       `MATCH (:Student {id: $studentId, instituteId: $instituteId})-[:RECEIVED]->(n:Notification)
+       WHERE ($unreadOnly = false OR n.readAt IS NULL)
        RETURN n { .id, .type, .title, .message, .recruiterName, .roleTitle, .registrationUrl,
                   .createdAt, .readAt, .roleId, .requestId } AS notification
        ORDER BY n.createdAt DESC
        SKIP toInteger($skip) LIMIT toInteger($limit)`,
-      { studentId, instituteId, skip, limit: pageSize },
+      { studentId, instituteId, skip, limit: pageSize, unreadOnly },
     );
     return rows.map((row) => ({
       ...row.notification,
@@ -212,10 +201,12 @@ export const shortlistRepository = {
     return this.listForStudent(studentId, instituteId, 1, limit);
   },
 
-  async countForStudent(studentId: string, instituteId: string): Promise<number> {
+  async countForStudent(studentId: string, instituteId: string, unreadOnly = false): Promise<number> {
     const row = await readOne<{ total: number }>(
-      'MATCH (:Student {id: $studentId, instituteId: $instituteId})-[:RECEIVED]->(n:Notification) RETURN count(n) AS total',
-      { studentId, instituteId },
+      `MATCH (:Student {id: $studentId, instituteId: $instituteId})-[:RECEIVED]->(n:Notification)
+       WHERE ($unreadOnly = false OR n.readAt IS NULL)
+       RETURN count(n) AS total`,
+      { studentId, instituteId, unreadOnly },
     );
     return row?.total ?? 0;
   },

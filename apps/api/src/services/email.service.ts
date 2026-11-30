@@ -3,15 +3,22 @@ import { logger } from '../lib/logger';
 import { sendMail } from '../email/mailer';
 import {
   accountDeletedEmail,
+  deletionScheduledEmail,
   hiringRequestInstituteEmail,
   hiringRequestRecruiterEmail,
   instituteWelcomeEmail,
+  onboardingApprovedEmail,
+  onboardingExpiredEmail,
+  onboardingReceivedEmail,
+  onboardingRejectedEmail,
   otpEmail,
   passwordResetEmail,
   recruiterWelcomeEmail,
   requestStatusRecruiterEmail,
   registrationLinkEmail,
   shortlistStudentEmail,
+  studentRemovalConfirmedEmail,
+  studentRemovalScheduledEmail,
   type RenderedEmail,
 } from '../email/templates';
 
@@ -49,10 +56,10 @@ export const emailService = {
     await deliver(to, otpEmail({ purpose, otp, expiresInMinutes: Math.round(env.otpTtlMs / 60000) }));
   },
 
-  async sendRegistrationLink(to: string, purpose: string, displayName: string, link: string): Promise<void> {
+  async sendRegistrationLink(to: string, displayName: string, link: string): Promise<void> {
     await deliver(
       to,
-      registrationLinkEmail({ purpose, displayName, link, expiresInMinutes: Math.round(env.registrationTokenTtlMs / 60000) }),
+      registrationLinkEmail({ displayName, link, expiresInMinutes: Math.round(env.registrationTokenTtlMs / 60000) }),
     );
   },
 
@@ -196,5 +203,53 @@ export const emailService = {
       }),
       'student-shortlist',
     );
+  },
+
+  // ---------------------------------------------------------------------------
+  // Student onboarding
+  // ---------------------------------------------------------------------------
+
+  async sendOnboardingReceived(params: { to: string; studentName: string; instituteName: string }): Promise<void> {
+    await deliver(params.to, onboardingReceivedEmail(params));
+  },
+
+  async sendOnboardingApproved(params: { to: string; studentName: string; instituteName: string }): Promise<void> {
+    await deliver(
+      params.to,
+      onboardingApprovedEmail({
+        studentName: params.studentName,
+        instituteName: params.instituteName,
+        loginUrl: `${env.appBaseUrl}/login`,
+      }),
+    );
+  },
+
+  async sendOnboardingRejected(params: { to: string; studentName: string; instituteName: string }): Promise<void> {
+    await deliver(params.to, onboardingRejectedEmail(params));
+  },
+
+  async sendOnboardingExpired(params: { to: string; studentName: string; instituteName: string }): Promise<void> {
+    await deliver(params.to, onboardingExpiredEmail(params));
+  },
+
+  // ---------------------------------------------------------------------------
+  // Scheduled deletion
+  // ---------------------------------------------------------------------------
+
+  async sendDeletionScheduled(params: { to: string; roleLabel: string; deletionDate: string }): Promise<void> {
+    await deliver(params.to, deletionScheduledEmail({ roleLabel: params.roleLabel, deletionDate: params.deletionDate }));
+  },
+
+  async sendStudentRemovalScheduled(params: {
+    to: string;
+    studentName: string;
+    instituteName: string;
+    deletionDate: string;
+  }): Promise<void> {
+    await deliver(params.to, studentRemovalScheduledEmail(params));
+  },
+
+  async sendStudentRemovalConfirmed(params: { to: string; studentName: string; instituteName: string }): Promise<void> {
+    await deliver(params.to, studentRemovalConfirmedEmail(params));
   },
 };

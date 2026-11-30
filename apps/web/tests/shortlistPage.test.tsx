@@ -2,8 +2,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { CandidateEvaluation } from '@campusconnect/shared';
-import { emptyCriteria } from '@campusconnect/shared';
+import type { CandidateEvaluation } from '@placenet/shared';
+import { emptyCriteria } from '@placenet/shared';
 
 /**
  * Regression coverage for the blank shortlist page.
@@ -145,7 +145,7 @@ describe('institute shortlist page', () => {
 
     renderPage();
 
-    expect(await screen.findByText(/No student currently meets these criteria/i)).toBeInTheDocument();
+    expect(await screen.findByText(/No one meets these criteria yet/i)).toBeInTheDocument();
   });
 
   it('shows a readable error instead of a blank page when the request fails', async () => {

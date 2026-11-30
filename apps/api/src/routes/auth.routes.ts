@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type { Request } from 'express';
-import type { AuthUser } from '@campusconnect/shared';
-import { loginSchema, passwordResetCompleteSchema, passwordResetRequestSchema, studentRegisterSchema } from '@campusconnect/shared';
+import { z } from 'zod';
+import type { AuthUser } from '@placenet/shared';
+import { loginSchema, passwordResetCompleteSchema, passwordResetRequestSchema, studentOnboardingSchema } from '@placenet/shared';
 import { authService } from '../services/auth.service';
 import { asyncHandler, parseBody } from '../lib/validation';
 import { loginLimiter, registerLimiter, verificationLimiter } from '../middleware/rateLimit';
@@ -34,21 +35,21 @@ authRouter.get('/csrf', (req, res) => {
 });
 
 authRouter.post(
-  '/register/student',
+  '/onboarding',
   registerLimiter,
   verificationLimiter,
   asyncHandler(async (req, res) => {
-    const body = parseBody(studentRegisterSchema, req.body);
-    const user = await authService.registerStudent({
+    const body = parseBody(studentOnboardingSchema, req.body);
+    const result = await authService.submitOnboarding({
       fullName: body.fullName,
+      rollNumber: body.rollNumber,
       email: body.email,
       password: body.password,
-      dateOfBirth: body.dateOfBirth ?? null,
       instituteId: body.instituteId,
       studentCode: body.studentCode,
     });
-    await establishSession(req, user);
-    res.status(201).json({ user });
+    // No session: the account does not exist until the institute approves.
+    res.status(202).json(result);
   }),
 );
 
@@ -105,6 +106,27 @@ authRouter.post(
   asyncHandler(async (req, res) => {
     const body = parseBody(passwordResetCompleteSchema, req.body);
     await authService.completePasswordReset(body.token, body.password);
+    res.json({ ok: true });
+  }),
+);
+
+/** What the link points at: a normal account, or one scheduled for deletion. */
+authRouter.get(
+  '/password-reset/context',
+  verificationLimiter,
+  asyncHandler(async (req, res) => {
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    res.json(await authService.getResetContext(token));
+  }),
+);
+
+/** Restores a scheduled account from its reset link, before the reset continues. */
+authRouter.post(
+  '/password-reset/restore',
+  verificationLimiter,
+  asyncHandler(async (req, res) => {
+    const body = parseBody(z.object({ token: z.string().min(1) }), req.body);
+    await authService.restoreWithResetToken(body.token);
     res.json({ ok: true });
   }),
 );

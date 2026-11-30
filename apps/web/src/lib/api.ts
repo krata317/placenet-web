@@ -33,7 +33,7 @@ export class ApiError extends Error {
 let csrfRequest: Promise<void> | null = null;
 
 async function ensureCsrf(): Promise<void> {
-  if (getCookie('cc.csrf')) return;
+  if (getCookie('placenet.csrf')) return;
   if (!csrfRequest) {
     csrfRequest = fetch(`${BASE}/auth/csrf`, { credentials: 'include' })
       .then(() => undefined)
@@ -60,7 +60,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') {
-    const token = getCookie('cc.csrf');
+    const token = getCookie('placenet.csrf');
     if (token) headers['X-CSRF-Token'] = token;
   }
 
@@ -73,7 +73,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
-    throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the Campus Connect API. Make sure the backend is running on port 4000.');
+    throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the Placenet API. Make sure the backend is running on port 4000.');
   }
 
   if (response.status === 204) {
@@ -96,7 +96,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     // revoked, or signed out elsewhere). Tell the app so it can send the user
     // back to the sign-in page instead of leaving broken panels on screen.
     if (response.status === 401 && !path.startsWith('/auth/login') && path !== '/auth/me') {
-      window.dispatchEvent(new Event('cc:session-ended'));
+      window.dispatchEvent(new Event('placenet:session-ended'));
     }
     throw new ApiError(
       response.status,

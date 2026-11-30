@@ -1,5 +1,7 @@
 import rateLimit from 'express-rate-limit';
+import type { Store } from 'express-rate-limit';
 import { env } from '../config/env';
+import { Neo4jRateLimitStore } from './rateLimitStore';
 
 const rateLimitResponse = (message: string) => ({
   error: { code: 'RATE_LIMITED', message },
@@ -10,6 +12,8 @@ export interface LimiterOptions {
   limit?: number;
   /** Skip the limiter entirely (used so the automated suite does not trip real counters). */
   skip?: boolean;
+  /** Where the counters live. Defaults to the library's in-memory store. */
+  store?: Store;
 }
 
 const windowMs = 15 * 60 * 1000;
@@ -26,6 +30,7 @@ export const createLoginLimiter = (options: LimiterOptions = {}) =>
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skip: () => options.skip ?? false,
+    ...(options.store ? { store: options.store } : {}),
     handler: (_req, res) => {
       res.status(429).json(rateLimitResponse('Too many sign-in attempts. Wait a few minutes and try again.'));
     },
@@ -38,6 +43,7 @@ export const createRegisterLimiter = (options: LimiterOptions = {}) =>
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skip: () => options.skip ?? false,
+    ...(options.store ? { store: options.store } : {}),
     handler: (_req, res) => {
       res.status(429).json(rateLimitResponse('Too many accounts created from this address. Try again later.'));
     },
@@ -51,6 +57,7 @@ export const createVerificationLimiter = (options: LimiterOptions = {}) =>
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skip: () => options.skip ?? false,
+    ...(options.store ? { store: options.store } : {}),
     handler: (_req, res) => {
       res.status(429).json(rateLimitResponse('Too many verification attempts. Wait a few minutes and try again.'));
     },
@@ -59,6 +66,10 @@ export const createVerificationLimiter = (options: LimiterOptions = {}) =>
 // The automated suite performs many sign-ins from a single address, so the
 // counters are skipped under NODE_ENV=test. The limiter itself is still covered
 // by a dedicated test that builds its own instance through the factory above.
-export const loginLimiter = createLoginLimiter({ skip: env.isTest });
-export const registerLimiter = createRegisterLimiter({ skip: env.isTest });
-export const verificationLimiter = createVerificationLimiter({ skip: env.isTest });
+// Each limiter gets its own prefix so login and registration counters never mix.
+export const loginLimiter = createLoginLimiter({ skip: env.isTest, store: new Neo4jRateLimitStore('login') });
+export const registerLimiter = createRegisterLimiter({ skip: env.isTest, store: new Neo4jRateLimitStore('register') });
+export const verificationLimiter = createVerificationLimiter({
+  skip: env.isTest,
+  store: new Neo4jRateLimitStore('verify'),
+});

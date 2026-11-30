@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { experienceSchema } from '@campusconnect/shared';
-import type { ExperienceRecord, StudentProfile } from '@campusconnect/shared';
+import { experienceSchema } from '@placenet/shared';
+import type { ExperienceRecord, StudentProfile } from '@placenet/shared';
 import { Alert, EmptyState, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Textarea } from '@/components/ui/form';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { api, errorMessage } from '@/lib/api';
 import { applyFieldErrors, resolver } from '@/lib/form';
 import { profileQueryKey } from '@/hooks/useStudent';
@@ -46,6 +47,7 @@ export const ExperienceSection = ({ profile }: { profile: StudentProfile }) => {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ExperienceRecord | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ExperienceRecord | null>(null);
 
   const {
     register,
@@ -111,29 +113,33 @@ export const ExperienceSection = ({ profile }: { profile: StudentProfile }) => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          Internships, part-time work or freelance projects. Experience is optional — it is only checked for roles that ask for it.
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-lg text-[13px] text-muted-foreground">
+          Internships, part-time work and freelance projects. Optional, and only checked for roles that ask for it.
         </p>
         <Button size="sm" onClick={openCreate}>
           <Plus className="h-3.5 w-3.5" />
-          Add
+          Add experience
         </Button>
       </div>
 
       {remove.isError ? <Alert tone="error">{errorMessage(remove.error)}</Alert> : null}
 
       {profile.experiences.length === 0 ? (
-        <EmptyState title="No experience records yet" description="You can leave this empty if you have no prior experience." />
+        <EmptyState
+          icon={<Pencil className="h-5 w-5" />}
+          title="No experience added yet"
+          description="Add an internship, project or part-time role if you have one. It's optional."
+        />
       ) : (
         <div className="space-y-3">
           {profile.experiences.map((record) => (
-            <div key={record.id} className="rounded-md border border-border bg-card p-4">
+            <div key={record.id} className="rounded-xl border border-border bg-card p-4 transition-colors hover:border-border/80">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold text-foreground">{record.jobTitle}</p>
-                  <p className="text-sm text-muted-foreground">{record.organization}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="text-[13px] font-semibold text-foreground">{record.jobTitle}</p>
+                  <p className="text-[13px] text-muted-foreground">{record.organization}</p>
+                  <p className="mt-1 text-[12px] text-muted-foreground">
                     {record.startDate} → {record.isCurrent ? 'Present' : record.endDate ?? '—'}
                   </p>
                 </div>
@@ -144,24 +150,37 @@ export const ExperienceSection = ({ profile }: { profile: StudentProfile }) => {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="text-destructive hover:bg-destructive/10"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                     aria-label="Delete experience"
-                    onClick={() => {
-                      if (window.confirm('Delete this experience record?')) remove.mutate(record.id);
-                    }}
+                    onClick={() => setPendingDelete(record)}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
               </div>
-              {record.description ? <p className="mt-2 text-sm text-foreground">{record.description}</p> : null}
+              {record.description ? (
+                <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">{record.description}</p>
+              ) : null}
             </div>
           ))}
         </div>
       )}
 
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(value) => (value ? undefined : setPendingDelete(null))}
+        title="Delete this experience?"
+        description={pendingDelete ? `“${pendingDelete.jobTitle}” at ${pendingDelete.organization} will be removed from your profile.` : undefined}
+        confirmLabel="Delete"
+        busy={remove.isPending}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          remove.mutate(pendingDelete.id, { onSuccess: () => setPendingDelete(null) });
+        }}
+      />
+
       <Dialog open={open} onOpenChange={(value) => (value ? setOpen(true) : closeDialog())}>
-        <DialogContent title={editing ? 'Edit experience' : 'Add experience'} description="Dates use the YYYY-MM format.">
+        <DialogContent title={editing ? 'Edit experience' : 'Add experience'}>
           <form className="space-y-4" onSubmit={handleSubmit((values) => save.mutate(values))} noValidate>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Organisation" htmlFor="organization" error={errors.organization?.message} required>

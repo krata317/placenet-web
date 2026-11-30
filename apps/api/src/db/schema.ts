@@ -47,6 +47,33 @@ const constraints: SchemaStatement[] = [
   },
   { name: 'student_id_unique', statement: 'CREATE CONSTRAINT student_id_unique IF NOT EXISTS FOR (n:Student) REQUIRE n.id IS UNIQUE' },
   { name: 'student_email_unique', statement: 'CREATE CONSTRAINT student_email_unique IF NOT EXISTS FOR (n:Student) REQUIRE n.email IS UNIQUE' },
+  // A roll number identifies a student inside one institute, not across the platform.
+  {
+    name: 'student_institute_roll_unique',
+    statement:
+      'CREATE CONSTRAINT student_institute_roll_unique IF NOT EXISTS FOR (n:Student) REQUIRE (n.instituteId, n.rollNumberKey) IS UNIQUE',
+  },
+  {
+    name: 'onboarding_request_id_unique',
+    statement:
+      'CREATE CONSTRAINT onboarding_request_id_unique IF NOT EXISTS FOR (n:OnboardingRequest) REQUIRE n.id IS UNIQUE',
+  },
+  // Only a PENDING request carries this key, so the constraint allows one open
+  // request per address per institute and nothing more.
+  {
+    name: 'onboarding_pending_key_unique',
+    statement:
+      'CREATE CONSTRAINT onboarding_pending_key_unique IF NOT EXISTS FOR (n:OnboardingRequest) REQUIRE n.pendingKey IS UNIQUE',
+  },
+  {
+    name: 'email_ban_id_unique',
+    statement: 'CREATE CONSTRAINT email_ban_id_unique IF NOT EXISTS FOR (n:EmailBan) REQUIRE n.id IS UNIQUE',
+  },
+  {
+    name: 'email_ban_institute_email_unique',
+    statement:
+      'CREATE CONSTRAINT email_ban_institute_email_unique IF NOT EXISTS FOR (n:EmailBan) REQUIRE (n.instituteId, n.emailKey) IS UNIQUE',
+  },
   { name: 'recruiter_id_unique', statement: 'CREATE CONSTRAINT recruiter_id_unique IF NOT EXISTS FOR (n:Recruiter) REQUIRE n.id IS UNIQUE' },
   { name: 'recruiter_email_unique', statement: 'CREATE CONSTRAINT recruiter_email_unique IF NOT EXISTS FOR (n:Recruiter) REQUIRE n.email IS UNIQUE' },
   {
@@ -98,6 +125,10 @@ const constraints: SchemaStatement[] = [
     name: 'bootstrap_lock_id_unique',
     statement: 'CREATE CONSTRAINT bootstrap_lock_id_unique IF NOT EXISTS FOR (n:BootstrapLock) REQUIRE n.id IS UNIQUE',
   },
+  {
+    name: 'rate_limit_key_unique',
+    statement: 'CREATE CONSTRAINT rate_limit_key_unique IF NOT EXISTS FOR (n:RateLimit) REQUIRE n.key IS UNIQUE',
+  },
 ];
 
 const indexes: SchemaStatement[] = [
@@ -121,42 +152,30 @@ const indexes: SchemaStatement[] = [
   { name: 'pending_registration_token_idx', statement: 'CREATE INDEX pending_registration_token_idx IF NOT EXISTS FOR (n:PendingRegistration) ON (n.tokenHash)' },
   { name: 'password_reset_account_idx', statement: 'CREATE INDEX password_reset_account_idx IF NOT EXISTS FOR (n:PasswordReset) ON (n.accountId)' },
   { name: 'session_expiry_idx', statement: 'CREATE INDEX session_expiry_idx IF NOT EXISTS FOR (n:Session) ON (n.expiresAt)' },
-];
-
-/**
- * Constraints and indexes from the previous (college / employer) model. Dropping
- * them is safe and idempotent, and keeps `db:init` usable on a database created
- * by an older version.
- */
-const obsolete: SchemaStatement[] = [
-  { name: 'college_id_unique', statement: 'DROP CONSTRAINT college_id_unique IF EXISTS' },
-  { name: 'college_slug_unique', statement: 'DROP CONSTRAINT college_slug_unique IF EXISTS' },
-  { name: 'admin_id_unique', statement: 'DROP CONSTRAINT admin_id_unique IF EXISTS' },
-  { name: 'admin_email_unique', statement: 'DROP CONSTRAINT admin_email_unique IF EXISTS' },
-  { name: 'employer_id_unique', statement: 'DROP CONSTRAINT employer_id_unique IF EXISTS' },
-  { name: 'employer_email_unique', statement: 'DROP CONSTRAINT employer_email_unique IF EXISTS' },
-  { name: 'company_id_unique', statement: 'DROP CONSTRAINT company_id_unique IF EXISTS' },
-  { name: 'skill_college_namekey_unique', statement: 'DROP CONSTRAINT skill_college_namekey_unique IF EXISTS' },
-  { name: 'skill_namekey_unique', statement: 'DROP CONSTRAINT skill_namekey_unique IF EXISTS' },
-];
-
-const obsoleteIndexes: SchemaStatement[] = [
-  { name: 'college_slug_idx', statement: 'DROP INDEX college_slug_idx IF EXISTS' },
-  { name: 'college_active_idx', statement: 'DROP INDEX college_active_idx IF EXISTS' },
-  { name: 'student_college_idx', statement: 'DROP INDEX student_college_idx IF EXISTS' },
-  { name: 'admin_college_idx', statement: 'DROP INDEX admin_college_idx IF EXISTS' },
-  { name: 'employer_college_idx', statement: 'DROP INDEX employer_college_idx IF EXISTS' },
-  { name: 'company_college_idx', statement: 'DROP INDEX company_college_idx IF EXISTS' },
-  { name: 'skill_college_idx', statement: 'DROP INDEX skill_college_idx IF EXISTS' },
-  { name: 'request_college_idx', statement: 'DROP INDEX request_college_idx IF EXISTS' },
-  { name: 'role_college_idx', statement: 'DROP INDEX role_college_idx IF EXISTS' },
-  { name: 'employer_status_idx', statement: 'DROP INDEX employer_status_idx IF EXISTS' },
+  {
+    name: 'onboarding_institute_status_idx',
+    statement: 'CREATE INDEX onboarding_institute_status_idx IF NOT EXISTS FOR (n:OnboardingRequest) ON (n.instituteId, n.status)',
+  },
+  {
+    name: 'onboarding_expiry_idx',
+    statement: 'CREATE INDEX onboarding_expiry_idx IF NOT EXISTS FOR (n:OnboardingRequest) ON (n.expiresAt)',
+  },
+  { name: 'email_ban_institute_idx', statement: 'CREATE INDEX email_ban_institute_idx IF NOT EXISTS FOR (n:EmailBan) ON (n.instituteId)' },
+  {
+    name: 'pending_deletion_schedule_idx',
+    statement: 'CREATE INDEX pending_deletion_schedule_idx IF NOT EXISTS FOR (n:PendingDeletion) ON (n.deletionScheduledAt)',
+  },
+  {
+    name: 'pending_deletion_institute_idx',
+    statement: 'CREATE INDEX pending_deletion_institute_idx IF NOT EXISTS FOR (n:PendingDeletion) ON (n.instituteId)',
+  },
+  {
+    name: 'rate_limit_reset_idx',
+    statement: 'CREATE INDEX rate_limit_reset_idx IF NOT EXISTS FOR (n:RateLimit) ON (n.resetAt)',
+  },
 ];
 
 export async function initializeSchema(): Promise<{ constraints: string[]; indexes: string[] }> {
-  for (const item of [...obsolete, ...obsoleteIndexes]) {
-    await writeQuery(item.statement);
-  }
   for (const constraint of constraints) {
     await writeQuery(constraint.statement);
   }

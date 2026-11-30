@@ -1,5 +1,5 @@
 {
-  "name": "@campusconnect/shared",
+  "name": "@placenet/shared",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,22 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "//": "Inside the monorepo the apps compile this source directly. publishConfig swaps in the compiled output so an external app (a mobile client, for example) can install the package as-is.",
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

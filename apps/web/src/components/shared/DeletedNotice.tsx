@@ -1,4 +1,4 @@
-import { DELETED_ACCOUNT_NOTICE } from '@campusconnect/shared';
+import { DELETED_ACCOUNT_NOTICE } from '@placenet/shared';
 import { cn } from '@/lib/utils';
 
 /**
@@ -13,5 +13,5 @@ export const DeletedNotice = ({
   kind: keyof typeof DELETED_ACCOUNT_NOTICE;
   className?: string;
 }) => (
-  <span className={cn('text-sm italic text-muted-foreground', className)}>{DELETED_ACCOUNT_NOTICE[kind]}</span>
+  <span className={cn('text-[12px] italic text-muted-foreground', className)}>{DELETED_ACCOUNT_NOTICE[kind]}</span>
 );

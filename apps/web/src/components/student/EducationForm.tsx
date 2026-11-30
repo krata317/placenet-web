@@ -1,12 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { class10Schema, class12Schema, postgradSchema, undergradSchema } from '@campusconnect/shared';
-import type { EducationLevel, EducationRecord, StudentProfile } from '@campusconnect/shared';
+import { class10Schema, class12Schema, postgradSchema, undergradSchema } from '@placenet/shared';
+import type { EducationLevel, EducationRecord, StudentProfile } from '@placenet/shared';
 import type { ZodTypeAny } from 'zod';
 import { Alert, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/form';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { api, errorMessage } from '@/lib/api';
 import { applyFieldErrors, resolver } from '@/lib/form';
 import { profileQueryKey } from '@/hooks/useStudent';
@@ -46,6 +47,7 @@ const toValues = (record: EducationRecord | null): EducationFormValues => ({
 export const EducationForm = ({ level, record }: { level: EducationLevel; record: EducationRecord | null }) => {
   const queryClient = useQueryClient();
   const isSchool = level === 'CLASS_10' || level === 'CLASS_12';
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const {
     register,
@@ -177,38 +179,44 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
       )}
 
       {record ? (
-        <p className="text-xs text-muted-foreground">
-          Saved record: {scoreText(record.scoreType, record.scoreValue, record.scoreScale)}
+        <p className="text-[12px] text-muted-foreground">
+          On file: {scoreText(record.scoreType, record.scoreValue, record.scoreScale)}
           {record.passingYear ? ` · ${record.passingYear}` : ''}
         </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">Not added yet.</p>
-      )}
+      ) : null}
 
       {save.isError ? <Alert tone="error">{errorMessage(save.error)}</Alert> : null}
-      {save.isSuccess ? <Alert tone="success">Education record saved.</Alert> : null}
+      {save.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
       {remove.isError ? <Alert tone="error">{errorMessage(remove.error)}</Alert> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         {level === 'POSTGRAD' && record ? (
           <Button
             variant="ghost"
-            className="text-destructive hover:bg-destructive/10"
-            onClick={() => {
-              if (window.confirm('Remove your postgraduate record? This cannot be undone.')) remove.mutate();
-            }}
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => setConfirmRemove(true)}
             disabled={remove.isPending}
           >
-            Remove record
+            Remove
           </Button>
         ) : (
           <span />
         )}
         <Button type="submit" disabled={save.isPending || (!isDirty && Boolean(record))}>
           {save.isPending ? <Spinner /> : null}
-          {record ? 'Update record' : 'Save record'}
+          {record ? 'Save changes' : 'Save'}
         </Button>
       </div>
+
+      <ConfirmDialog
+        open={confirmRemove}
+        onOpenChange={setConfirmRemove}
+        title="Remove your postgraduate record?"
+        description="This removes the qualification from your profile. You can add it again later."
+        confirmLabel="Remove"
+        busy={remove.isPending}
+        onConfirm={() => remove.mutate(undefined, { onSuccess: () => setConfirmRemove(false) })}
+      />
     </form>
   );
 };

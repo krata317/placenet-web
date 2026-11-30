@@ -2,10 +2,19 @@ import { createApp } from './app';
 import { env } from './config/env';
 import { closeDriver, verifyConnectivity } from './db/neo4j';
 import { sessionRepository } from './repositories/session.repository';
+import { registrationRepository } from './repositories/registration.repository';
+import { onboardingRepository } from './repositories/onboarding.repository';
+import { onboardingService } from './services/onboarding.service';
+import { accountDeletionService } from './services/accountDeletion.service';
+import { pruneRateLimits } from './middleware/rateLimitStore';
 import { logEmailConfiguration } from './email/mailer';
 import { logger } from './lib/logger';
 
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
+/** Abandoned registrations are kept this long before housekeeping removes them. */
+const PENDING_REGISTRATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Decided join requests are kept this long, then removed. */
+const ONBOARDING_RETENTION_DAYS = 45;
 
 async function main(): Promise<void> {
   logEmailConfiguration();
@@ -13,7 +22,7 @@ async function main(): Promise<void> {
   const app = createApp();
   const server = app.listen(env.PORT, env.host, () => {
     logger.info(
-      `Campus Connect API listening on http://${env.host}:${env.PORT} (${env.isProduction ? 'production' : env.NODE_ENV})`,
+      `Placenet API listening on http://${env.host}:${env.PORT} (${env.isProduction ? 'production' : env.NODE_ENV})`,
     );
   });
 
@@ -45,9 +54,37 @@ async function main(): Promise<void> {
   });
 
   const pruneTimer = setInterval(() => {
+    const now = new Date().toISOString();
     sessionRepository
-      .pruneExpired(new Date().toISOString())
+      .pruneExpired(now)
       .catch((error: unknown) => logger.warn('Session cleanup failed', { reason: String(error) }));
+    registrationRepository
+      .deleteStale(new Date(Date.now() - PENDING_REGISTRATION_MAX_AGE_MS).toISOString())
+      .catch((error: unknown) => logger.warn('Registration cleanup failed', { reason: String(error) }));
+    pruneRateLimits(now).catch((error: unknown) =>
+      logger.warn('Rate-limit cleanup failed', { reason: String(error) }),
+    );
+    // Unreviewed join requests close on their own; they are not rejections and
+    // do not block the address.
+    onboardingService
+      .expireDue(now)
+      .then((count) => {
+        if (count > 0) logger.info(`Closed ${count} expired onboarding request(s)`);
+      })
+      .catch((error: unknown) => logger.warn('Onboarding expiry failed', { reason: String(error) }));
+    onboardingRepository
+      .deleteDecidedBefore(new Date(Date.now() - ONBOARDING_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString())
+      .then((count) => {
+        if (count > 0) logger.info(`Removed ${count} decided onboarding request(s)`);
+      })
+      .catch((error: unknown) => logger.warn('Onboarding retention cleanup failed', { reason: String(error) }));
+    // Accounts whose grace period has passed become permanent tombstones.
+    accountDeletionService
+      .finaliseDue(now)
+      .then((count) => {
+        if (count > 0) logger.info(`Finalised ${count} scheduled deletion(s)`);
+      })
+      .catch((error: unknown) => logger.warn('Scheduled deletion finalisation failed', { reason: String(error) }));
   }, PRUNE_INTERVAL_MS);
 
   const shutdown = (signal: string) => {

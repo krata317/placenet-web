@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import type { RegistrationStartResult } from '@campusconnect/shared';
+import { MailCheck } from 'lucide-react';
+import type { RegistrationStartResult } from '@placenet/shared';
 import { Alert, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/form';
+import { OtpInput } from '@/components/ui/otp-input';
 import { AuthShell } from '@/components/shared/AuthShell';
+import { StepTrail } from '@/components/shared/StepTrail';
 import { api, errorMessage } from '@/lib/api';
 
 type Step = 'details' | 'code' | 'sent';
+
+const steps = ['Company', 'Verify email', 'Finish'];
 
 /**
  * Recruiter sign-up. No institute is chosen here: a recruiter account is
@@ -41,21 +46,29 @@ export const RecruiterRegisterPage = () => {
   if (step === 'sent') {
     return (
       <AuthShell
-        title="Check your email"
+        title="Check your inbox"
         subtitle={`We sent a registration link to ${email}.`}
         footer={
           <p>
             Wrong address?{' '}
-            <button type="button" className="font-medium text-primary hover:underline" onClick={() => setStep('details')}>
+            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setStep('details')}>
               Start again
             </button>
           </p>
         }
       >
-        <Alert tone="success" title="Email verified">
-          Open the link from the email to choose your username and password. The link expires in one hour and can only be
-          used once.
-        </Alert>
+        <StepTrail steps={steps} current={2} />
+        <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-muted/30 px-6 py-10 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10 text-success">
+            <MailCheck className="h-5 w-5" />
+          </span>
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-foreground">Email verified</p>
+            <p className="mx-auto max-w-xs text-[13px] leading-relaxed text-muted-foreground">
+              Open the link to choose your username and password and finish setting up your account.
+            </p>
+          </div>
+        </div>
       </AuthShell>
     );
   }
@@ -63,19 +76,20 @@ export const RecruiterRegisterPage = () => {
   if (step === 'code') {
     return (
       <AuthShell
-        title="Enter the verification code"
+        title="Enter your code"
         subtitle={`We sent a 6-digit code to ${email}.`}
         footer={
           <p>
             Wrong address?{' '}
-            <button type="button" className="font-medium text-primary hover:underline" onClick={() => setStep('details')}>
+            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setStep('details')}>
               Start again
             </button>
           </p>
         }
       >
+        <StepTrail steps={steps} current={1} />
         <form
-          className="space-y-4"
+          className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
             verify.mutate();
@@ -85,20 +99,12 @@ export const RecruiterRegisterPage = () => {
           {resend.isSuccess ? <Alert tone="success">A new code is on its way.</Alert> : null}
           {resend.isError ? <Alert tone="error">{errorMessage(resend.error)}</Alert> : null}
 
-          <Field label="Verification code" htmlFor="otp" required>
-            <Input
-              id="otp"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={otp}
-              onChange={(event) => setOtp(event.target.value.replace(/\D/g, ''))}
-              className="text-center text-lg tracking-[0.4em]"
-              autoFocus
-            />
-          </Field>
+          <div className="space-y-2">
+            <p className="text-[13px] font-medium text-foreground">Verification code</p>
+            <OtpInput value={otp} onChange={setOtp} autoFocus />
+          </div>
 
-          <Button type="submit" className="w-full" disabled={verify.isPending || otp.length !== 6}>
+          <Button type="submit" size="lg" className="w-full" disabled={verify.isPending || otp.length !== 6}>
             {verify.isPending ? <Spinner /> : null}
             Verify email
           </Button>
@@ -113,19 +119,20 @@ export const RecruiterRegisterPage = () => {
 
   return (
     <AuthShell
-      title="Register as a recruiter"
-      subtitle="One account for every institute you hire from. We verify your company email before creating the account."
+      title="Create a recruiter account"
+      subtitle="One account for every campus you hire from."
       footer={
         <p>
           Already registered?{' '}
-          <Link to="/login" className="font-medium text-primary hover:underline">
+          <Link to="/login" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
             Sign in
           </Link>
         </p>
       }
     >
+      <StepTrail steps={steps} current={0} />
       <form
-        className="space-y-4"
+        className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault();
           start.mutate();
@@ -133,27 +140,18 @@ export const RecruiterRegisterPage = () => {
       >
         {start.isError ? <Alert tone="error">{errorMessage(start.error)}</Alert> : null}
 
-        <Field
-          label="Company name"
-          htmlFor="companyName"
-          hint="Company names are unique on Campus Connect, so use the name your company is known by."
-          required
-        >
+        <Field label="Company name" htmlFor="companyName" hint="The name candidates know you by." required>
           <Input id="companyName" value={companyName} onChange={(event) => setCompanyName(event.target.value)} autoFocus />
         </Field>
 
-        <Field label="Contact email" htmlFor="email" hint="We send the verification code and registration link here." required>
+        <Field label="Work email" htmlFor="email" hint="We'll send your verification code here." required>
           <Input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
         </Field>
 
-        <Button type="submit" className="w-full" disabled={start.isPending}>
+        <Button type="submit" size="lg" className="w-full" disabled={start.isPending}>
           {start.isPending ? <Spinner /> : null}
-          Send verification code
+          Send code
         </Button>
-
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Email verification confirms access to this mailbox. It does not establish legal ownership of the company.
-        </p>
       </form>
     </AuthShell>
   );

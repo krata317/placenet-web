@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { LucideIcon } from 'lucide-react';
-import { LogOut, Menu, Settings, ShieldCheck, X } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { LogOut, Menu, Settings, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Logo } from '@/components/brand';
+import { Avatar } from '@/components/ui/avatar';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { useCurrentUser, useLogout } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
@@ -15,28 +18,50 @@ export interface NavItem {
   end?: boolean;
 }
 
-const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  cn(
-    'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-navy-900',
-    isActive
-      ? 'bg-white/12 text-white'
-      : 'text-navy-200/80 hover:bg-white/8 hover:text-white dark:text-muted-foreground dark:hover:bg-white/5 dark:hover:text-foreground',
-  );
-
 const settingsPath = (role: string | undefined): string => {
   if (role === 'STUDENT') return '/student/settings';
   if (role === 'RECRUITER') return '/recruiter/settings';
   return '/institute/settings';
 };
 
+const NavRow = ({ item }: { item: NavItem }) => (
+  <NavLink
+    to={item.to}
+    end={item.end}
+    className={({ isActive }) =>
+      cn(
+        'group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors duration-150',
+        isActive
+          ? 'bg-accent text-accent-foreground'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+      )
+    }
+  >
+    {({ isActive }) => (
+      <>
+        <span
+          className={cn(
+            'absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-full bg-primary transition-opacity',
+            isActive ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+        <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+        <span className="truncate">{item.label}</span>
+      </>
+    )}
+  </NavLink>
+);
+
 export const AppShell = ({
   roleLabel,
   navItems,
+  sectionAliases,
   children,
 }: {
   roleLabel: string;
   navItems: NavItem[];
+  /** Paths that belong to a nav section without sharing its URL prefix. */
+  sectionAliases?: Record<string, string>;
   children: ReactNode;
 }) => {
   const { user } = useCurrentUser();
@@ -44,112 +69,135 @@ export const AppShell = ({
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // Close the mobile drawer whenever the route changes.
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
 
-  const subtitle = user?.institute?.name ?? user?.displayName ?? roleLabel;
+  const currentSection = useMemo(() => {
+    const alias = Object.entries(sectionAliases ?? {})
+      .sort((a, b) => b[0].length - a[0].length)
+      .find(([prefix]) => location.pathname === prefix || location.pathname.startsWith(`${prefix}/`));
+    if (alias) return alias[1];
 
-  const nav = (
-    <nav className="flex flex-1 flex-col gap-1 px-3">
-      {navItems.map((item) => (
-        <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClass}>
-          <item.icon className="h-4 w-4 shrink-0" />
-          <span className="truncate">{item.label}</span>
-        </NavLink>
-      ))}
-    </nav>
+    const settings = { to: settingsPath(user?.role), label: 'Settings' };
+    const match = [...navItems, settings]
+      .sort((a, b) => b.to.length - a.to.length)
+      .find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
+    return match?.label ?? roleLabel;
+  }, [location.pathname, navItems, roleLabel, sectionAliases, user?.role]);
+
+  const identity = user?.institute?.name ?? user?.displayName ?? roleLabel;
+
+  const sidebar = (
+    <>
+      <div className="px-4 pb-5 pt-5">
+        <Link to="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Logo subtitle={roleLabel} />
+        </Link>
+      </div>
+
+      <div className="px-3">
+        <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          Workspace
+        </p>
+        <nav className="flex flex-col gap-0.5">
+          {navItems.map((item) => (
+            <NavRow key={item.to} item={item} />
+          ))}
+        </nav>
+      </div>
+
+      <div className="mt-auto border-t border-sidebar-border p-3">
+        <NavRow item={{ to: settingsPath(user?.role), label: 'Settings', icon: Settings }} />
+        <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-border bg-muted/40 px-2.5 py-2">
+          <Avatar name={identity} size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[12px] font-medium leading-tight text-foreground">{identity}</p>
+            <p className="truncate text-[11px] leading-tight text-muted-foreground">{roleLabel}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => logout.mutate()}
+            aria-label="Sign out"
+            title="Sign out"
+            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <LogOut className="h-4 w-4" strokeWidth={1.9} />
+          </button>
+        </div>
+      </div>
+    </>
   );
 
   return (
-    <div className="min-h-full bg-background">
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-navy-800 bg-navy-900 dark:border-border dark:bg-card lg:flex">
-        <Link to="/" className="flex items-center gap-2.5 px-5 py-5 focus-visible:outline-none">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-white/10 text-white">
-            <ShieldCheck className="h-4 w-4" />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-white">Campus Connect</span>
-            <span className="block truncate text-xs text-navy-300 dark:text-muted-foreground">{roleLabel}</span>
-          </span>
-        </Link>
-        {nav}
-        <div className="border-t border-navy-800 px-3 py-3 dark:border-border">
-          <NavLink to={settingsPath(user?.role)} className={navLinkClass}>
-            <Settings className="h-4 w-4 shrink-0" />
-            Settings
-          </NavLink>
-        </div>
-      </aside>
+    <div className="min-h-screen bg-background lg:flex">
+      {/*
+        The sidebar is a full-height column, not a fixed overlay: its background
+        stretches with the document while the navigation itself sticks to the
+        viewport. A fixed element would only paint one viewport's worth, which
+        leaves a bare strip on long pages (and in print or full-page captures).
+      */}
+      <div className="hidden w-[264px] shrink-0 border-r border-sidebar-border bg-sidebar lg:block">
+        <aside className="sticky top-0 flex h-screen flex-col overflow-y-auto">{sidebar}</aside>
+      </div>
 
-      {/* Mobile drawer */}
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <button
-            type="button"
-            aria-label="Close navigation"
-            className="absolute inset-0 bg-foreground/40"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="absolute inset-y-0 left-0 flex w-72 flex-col bg-navy-900 dark:bg-card">
-            <div className="flex items-center justify-between px-5 py-4">
-              <span className="text-sm font-semibold text-white">Campus Connect</span>
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                aria-label="Close navigation"
-                className="rounded-md p-1.5 text-navy-200 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {nav}
-            <div className="border-t border-navy-800 px-3 py-3 dark:border-border">
-              <NavLink to={settingsPath(user?.role)} className={navLinkClass}>
-                <Settings className="h-4 w-4 shrink-0" />
-                Settings
-              </NavLink>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {/*
+        The drawer is a real dialog: focus is trapped, Escape closes it and the
+        page behind is inert. The hand-rolled overlay could be tabbed through.
+      */}
+      <DialogPrimitive.Root open={mobileOpen} onOpenChange={setMobileOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-foreground/45 backdrop-blur-[2px] data-[state=open]:animate-fade-in lg:hidden" />
+          <DialogPrimitive.Content className="fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-sidebar-border bg-sidebar focus:outline-none data-[state=open]:animate-fade-in lg:hidden">
+            <DialogPrimitive.Title className="sr-only">Navigation</DialogPrimitive.Title>
+            <DialogPrimitive.Close className="absolute right-3 top-4 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+              <X className="h-4 w-4" />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+            {sidebar}
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-20 border-b border-border/70 bg-background/80 backdrop-blur-xl">
           <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation"
-              className="rounded-md border border-border p-2 text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+              className="rounded-lg border border-border bg-card p-2 text-foreground shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
 
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-foreground">{subtitle}</p>
-            </div>
-
-            <div className="hidden items-center gap-2 sm:flex">
-              <Badge variant="outline">{roleLabel}</Badge>
+              <p className="truncate text-[13px] font-medium text-foreground">{currentSection}</p>
             </div>
 
             <ThemeToggle />
 
-            <button
-              type="button"
-              onClick={() => logout.mutate()}
-              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <div className="hidden h-5 w-px bg-border sm:block" />
+
+            <Link
+              to={settingsPath(user?.role)}
+              className="hidden items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-muted sm:flex"
             >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
+              <Avatar name={identity} size="sm" />
+              <span className="max-w-[160px] truncate text-[13px] font-medium text-foreground">{identity}</span>
+            </Link>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">{children}</main>
+        <motion.main
+          key={location.pathname}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-10"
+        >
+          {children}
+        </motion.main>
       </div>
     </div>
   );

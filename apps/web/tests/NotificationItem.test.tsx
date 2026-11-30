@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { NotificationRecord } from '@campusconnect/shared';
+import type { NotificationRecord } from '@placenet/shared';
 import { NotificationItem } from '@/components/student/NotificationItem';
 
 const notification = (overrides: Partial<NotificationRecord> = {}): NotificationRecord => ({
@@ -33,10 +33,10 @@ describe('NotificationItem', () => {
     expect(screen.getByText(/has shortlisted you/)).toBeInTheDocument();
   });
 
-  it('links to the employer registration page safely in a new tab', () => {
+  it('links to the recruiter registration page safely in a new tab', () => {
     render(<NotificationItem notification={notification()} />);
 
-    const link = screen.getByRole('link', { name: /registration link/i });
+    const link = screen.getByRole('link', { name: /view role/i });
     expect(link).toHaveAttribute('href', 'https://northwind.example.com/apply');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link.getAttribute('rel')).toContain('noopener');

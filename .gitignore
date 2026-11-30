@@ -11,6 +11,6 @@ Thumbs.db
 *.log
 npm-debug.log*
 .vite/
-.workbuddy-ai/
-apps/web/.tmp/
-DEPLOYMENT.md
+
+test-results/
+playwright-report/

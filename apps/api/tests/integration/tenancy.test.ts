@@ -1,9 +1,9 @@
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDatabase, disconnectTestDatabase, hasTestDb, resetDatabase, testDbSkipReason } from '../helpers/db';
-import { createInstituteFixture, createRecruiterFixture, createStudentFixture } from '../helpers/fixtures';
+import { createInstituteFixture, createRecruiterFixture, createStudentFixture, uniqueRoll } from '../helpers/fixtures';
 import { createTestClient, uniqueEmail } from '../helpers/client';
 import { clearOutbox, getOutbox } from '../../src/email/mailer';
-import { emptyCriteria } from '@campusconnect/shared';
+import { emptyCriteria } from '@placenet/shared';
 
 const describeDb = hasTestDb ? describe : describe.skip;
 
@@ -34,7 +34,7 @@ describeDb('institute isolation and ownership', () => {
 
   it('keeps student directories inside one institute', async () => {
     const northfield = await createInstituteFixture();
-    const lakeside = await createInstituteFixture({ name: 'Lakeside College' });
+    const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
     const insider = await createStudentFixture(northfield, 'Asha Verma');
     const outsider = await createStudentFixture(lakeside, 'Rohit Sharma');
 
@@ -55,7 +55,7 @@ describeDb('institute isolation and ownership', () => {
 
   it('keeps hiring requests inside the institute they were sent to', async () => {
     const northfield = await createInstituteFixture();
-    const lakeside = await createInstituteFixture({ name: 'Lakeside College' });
+    const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
     const recruiter = await createRecruiterFixture();
 
     const created = await recruiter.client.post('/api/recruiter/requests', {
@@ -77,7 +77,7 @@ describeDb('institute isolation and ownership', () => {
 
   it('keeps skill catalogues per institute', async () => {
     const northfield = await createInstituteFixture();
-    const lakeside = await createInstituteFixture({ name: 'Lakeside College' });
+    const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
 
     const lakesideSkill = await lakeside.client.post('/api/institute/skills', { name: 'Python' });
     expect(lakesideSkill.status).toBe(201);
@@ -143,9 +143,10 @@ describeDb('institute isolation and ownership', () => {
     expect(newCode).toMatch(/^[A-Z0-9]{32}$/);
     expect(newCode).not.toBe(institute.studentCode);
 
-    // The old code no longer registers anyone.
-    const withOldCode = await createTestClient().post('/api/auth/register/student', {
+    // The old code no longer accepts anyone.
+    const withOldCode = await createTestClient().post('/api/auth/onboarding', {
       fullName: 'Rohit Sharma',
+      rollNumber: uniqueRoll(),
       email: uniqueEmail('student'),
       password: 'StudentPass2026',
       instituteId: institute.instituteId,
@@ -154,14 +155,15 @@ describeDb('institute isolation and ownership', () => {
     expect(withOldCode.status).toBe(400);
 
     // The new code works.
-    const withNewCode = await createTestClient().post('/api/auth/register/student', {
+    const withNewCode = await createTestClient().post('/api/auth/onboarding', {
       fullName: 'Rohit Sharma',
+      rollNumber: uniqueRoll(),
       email: uniqueEmail('student'),
       password: 'StudentPass2026',
       instituteId: institute.instituteId,
       studentCode: newCode,
     });
-    expect(withNewCode.status).toBe(201);
+    expect(withNewCode.status).toBe(202);
 
     // The student who registered earlier still belongs to the institute.
     const me = await existing.client.get('/api/auth/me');

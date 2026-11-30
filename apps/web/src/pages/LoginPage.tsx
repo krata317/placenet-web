@@ -2,25 +2,25 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AuthUser, Role } from '@campusconnect/shared';
-import { loginSchema } from '@campusconnect/shared';
+import type { AuthUser, Role } from '@placenet/shared';
+import { loginSchema } from '@placenet/shared';
 import { Alert, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/form';
+import { Field, Input, PasswordInput } from '@/components/ui/form';
+import { Segmented } from '@/components/ui/segmented';
 import { AuthShell } from '@/components/shared/AuthShell';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { applyFieldErrors, resolver } from '@/lib/form';
 import { dashboardPathFor, meQueryKey } from '@/hooks/useAuth';
-import { cn } from '@/lib/utils';
 
 type RoleTab = 'STUDENT' | 'RECRUITER' | 'INSTITUTE_ADMIN';
 
 type LoginForm = { identifier: string; password: string; rememberMe?: boolean };
 
-const tabs: { value: RoleTab; label: string; hint: string }[] = [
-  { value: 'STUDENT', label: 'Student', hint: 'Email and password' },
-  { value: 'RECRUITER', label: 'Recruiter', hint: 'Email or username' },
-  { value: 'INSTITUTE_ADMIN', label: 'Institute', hint: 'Email or username' },
+const tabs: { value: RoleTab; label: string }[] = [
+  { value: 'STUDENT', label: 'Student' },
+  { value: 'RECRUITER', label: 'Recruiter' },
+  { value: 'INSTITUTE_ADMIN', label: 'Institute' },
 ];
 
 export const LoginPage = () => {
@@ -29,7 +29,7 @@ export const LoginPage = () => {
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const expired = params.get('expired') === '1';
-  const deleted = params.get('deleted') === '1';
+  const deletionScheduled = params.get('deletion') === 'scheduled';
   const location = useLocation();
 
   const {
@@ -61,9 +61,7 @@ export const LoginPage = () => {
       navigate(destination, { replace: true });
     },
     onError: (error) => {
-      if (!applyFieldErrors(error, setError)) {
-        // Non-field errors are shown above the form.
-      }
+      applyFieldErrors(error, setError);
     },
   });
 
@@ -71,56 +69,34 @@ export const LoginPage = () => {
 
   return (
     <AuthShell
-      title="Sign in"
-      subtitle="Use the portal that matches your account."
+      title="Welcome back"
+      subtitle="Sign in to your workspace."
       footer={
-        <div className="space-y-2">
-          <p>
-            New here?{' '}
-            <Link to="/register/student" className="font-medium text-primary hover:underline">
-              Student
-            </Link>
-            {' · '}
-            <Link to="/register/recruiter" className="font-medium text-primary hover:underline">
-              Recruiter
-            </Link>
-            {' · '}
-            <Link to="/register/institute" className="font-medium text-primary hover:underline">
-              Institute
-            </Link>
-          </p>
-          <p className="text-xs">Institute administrators are created only through the verified registration flow.</p>
-        </div>
+        <p>
+          New to Placenet?{' '}
+          <Link to="/register/student" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+            Create an account
+          </Link>
+        </p>
       }
     >
-      <div className="mb-5 grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-muted/60 p-1">
-        {tabs.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            onClick={() => setRole(tab.value)}
-            aria-pressed={role === tab.value}
-            className={cn(
-              'rounded-md px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              role === tab.value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        value={role}
+        options={tabs}
+        onChange={setRole}
+        className="mb-6 grid w-full grid-cols-3"
+      />
 
-      <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
-        {deleted ? (
-          <Alert tone="success" title="Your account was deleted">
-            It has been removed along with its profile data. A confirmation email is on its way to the address on the
-            account.
+      <form className="space-y-5" onSubmit={handleSubmit(onSubmit)} noValidate>
+        {deletionScheduled ? (
+          <Alert tone="info" title="Deletion scheduled">
+            Your account is scheduled for deletion. Sign in before the date in your email if you want to keep it.
           </Alert>
         ) : null}
 
         {expired ? (
-          <Alert tone="info" title="You were signed out">
-            Your session ended. Sign in again to continue — tick “Remember me” to stay signed in for 7 days.
+          <Alert tone="info" title="You've been signed out">
+            For your security, this session has ended. Sign in to pick up where you left off.
           </Alert>
         ) : null}
 
@@ -132,36 +108,31 @@ export const LoginPage = () => {
           label={role === 'STUDENT' ? 'Email address' : 'Email or username'}
           htmlFor="identifier"
           error={errors.identifier?.message}
-          hint={role === 'STUDENT' ? undefined : tabs.find((tab) => tab.value === role)?.hint}
           required
         >
           <Input id="identifier" autoComplete="username" autoFocus {...register('identifier')} />
         </Field>
 
         <Field label="Password" htmlFor="password" error={errors.password?.message} required>
-          <Input id="password" type="password" autoComplete="current-password" {...register('password')} />
+          <PasswordInput id="password" autoComplete="current-password" {...register('password')} />
         </Field>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <label htmlFor="rememberMe" className="flex items-center gap-2 text-sm text-foreground">
+          <label htmlFor="rememberMe" className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground">
             <input
               id="rememberMe"
               type="checkbox"
-              className="h-4 w-4 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-4 w-4 rounded-[5px] border-input accent-primary"
               {...register('rememberMe')}
             />
-            Remember me for 7 days
+            Keep me signed in
           </label>
-          <Link to={`/forgot-password?role=${role}`} className="text-sm font-medium text-primary hover:underline">
+          <Link to={`/forgot-password?role=${role}`} className="text-[13px] font-medium text-foreground hover:text-primary">
             Forgot password?
           </Link>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          Without “Remember me” you are signed out automatically after 10 minutes.
-        </p>
-
-        <Button type="submit" className="w-full" disabled={mutation.isPending}>
+        <Button type="submit" size="lg" className="w-full" disabled={mutation.isPending}>
           {mutation.isPending ? <Spinner /> : null}
           Sign in
         </Button>

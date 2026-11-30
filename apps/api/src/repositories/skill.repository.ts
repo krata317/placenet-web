@@ -1,18 +1,11 @@
 import { readOne, readQuery, writeQuery } from '../db/neo4j';
 import { newId, normalizeSkillKey, nowIso } from '../lib/ids';
+import type { SkillRecord } from '@placenet/shared';
 
-export interface SkillRow {
-  id: string;
-  name: string;
-  nameKey: string;
-  active: boolean;
-  createdAt: string;
-  updatedAt: string;
-  usageCount: number;
-}
+export type SkillRow = SkillRecord;
 
 interface SkillQueryRow {
-  skill: Omit<SkillRow, 'usageCount'>;
+  skill: Omit<SkillRecord, 'usageCount'>;
   usageCount: number;
 }
 

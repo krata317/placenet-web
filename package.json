@@ -1,8 +1,8 @@
 {
-  "name": "campusconnect",
+  "name": "placenet",
   "private": true,
   "version": "1.0.0",
-  "description": "CampusConnect - college placement management portal (React + Express + TypeScript + Neo4j)",
+  "description": "Placenet - campus placement management portal (React + Express + TypeScript + Neo4j)",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -12,23 +12,25 @@
   },
   "scripts": {
     "dev": "concurrently -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "npm run dev --workspace @campusconnect/api",
-    "dev:web": "npm run dev --workspace @campusconnect/web",
-    "db:check": "npm run db:check --workspace @campusconnect/api",
-    "db:init": "npm run db:init --workspace @campusconnect/api",
-    "db:test-setup": "npm run db:test-setup --workspace @campusconnect/api",
-    "build": "npm run build:web && npm run build:api",
-    "build:web": "npm run build --workspace @campusconnect/web",
-    "build:api": "npm run build --workspace @campusconnect/api",
-    "start:api": "npm run start --workspace @campusconnect/api",
-    "test": "npm run test --workspace @campusconnect/api && npm run test --workspace @campusconnect/web",
-    "test:api": "npm run test --workspace @campusconnect/api",
-    "test:web": "npm run test --workspace @campusconnect/web",
-    "typecheck": "npm run typecheck --workspace @campusconnect/shared && npm run typecheck --workspace @campusconnect/api && npm run typecheck --workspace @campusconnect/web",
+    "dev:api": "npm run dev --workspace @placenet/api",
+    "dev:web": "npm run dev --workspace @placenet/web",
+    "db:check": "npm run db:check --workspace @placenet/api",
+    "db:init": "npm run db:init --workspace @placenet/api",
+    "db:test-setup": "npm run db:test-setup --workspace @placenet/api",
+    "build": "npm run build --workspace @placenet/shared && npm run build:web && npm run build:api",
+    "build:web": "npm run build --workspace @placenet/web",
+    "build:api": "npm run build --workspace @placenet/api",
+    "start:api": "npm run start --workspace @placenet/api",
+    "test": "npm run test --workspace @placenet/api && npm run test --workspace @placenet/web",
+    "test:api": "npm run test --workspace @placenet/api",
+    "test:web": "npm run test --workspace @placenet/web",
+    "typecheck": "npm run typecheck --workspace @placenet/shared && npm run typecheck --workspace @placenet/api && npm run typecheck --workspace @placenet/web",
     "db:reset": "tsx apps/api/src/scripts/reset-db.ts",
-    "db:seed": "tsx apps/api/src/scripts/seed-institute.ts"
+    "db:seed": "tsx apps/api/src/scripts/seed-institute.ts",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
-    "concurrently": "^9.0.1"
+    "concurrently": "^9.0.1",
+    "@playwright/test": "^1.49.0"
   }
 }

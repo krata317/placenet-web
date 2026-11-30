@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { profileUpdateSchema } from '@campusconnect/shared';
-import type { StudentProfile } from '@campusconnect/shared';
+import { profileUpdateSchema } from '@placenet/shared';
+import type { StudentProfile } from '@placenet/shared';
 import { Alert, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/form';
@@ -99,9 +99,9 @@ export const PersonalDetailsForm = ({ profile }: { profile: StudentProfile }) =>
         </Field>
       </div>
 
-      <div className="border-t border-border pt-4">
-        <h3 className="text-sm font-semibold text-foreground">External links</h3>
-        <p className="text-xs text-muted-foreground">Full URLs only, including https://</p>
+      <div className="border-t border-border/70 pt-5">
+        <h3 className="text-[13px] font-semibold text-foreground">Links</h3>
+        <p className="text-[12px] text-muted-foreground">Where people can see your work.</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -116,22 +116,19 @@ export const PersonalDetailsForm = ({ profile }: { profile: StudentProfile }) =>
         </Field>
       </div>
 
-      <div className="border-t border-border pt-4">
-        <h3 className="text-sm font-semibold text-foreground">Placement eligibility</h3>
-        <p className="text-xs text-muted-foreground">
-          Enter 0 if you have no active backlogs. Leaving this empty means "not reported", which can make you ineligible for
-          roles that check backlogs.
-        </p>
+      <div className="border-t border-border/70 pt-5">
+        <h3 className="text-[13px] font-semibold text-foreground">Placement details</h3>
+        <p className="text-[12px] text-muted-foreground">Used to check eligibility for roles that ask for it.</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Active backlogs" htmlFor="activeBacklogs" error={errors.activeBacklogs?.message}>
+        <Field label="Active backlogs" htmlFor="activeBacklogs" error={errors.activeBacklogs?.message} hint="Enter 0 if you have none.">
           <Input id="activeBacklogs" type="number" min={0} max={60} {...register('activeBacklogs')} />
         </Field>
       </div>
 
       {mutation.isError ? <Alert tone="error">{errorMessage(mutation.error)}</Alert> : null}
-      {mutation.isSuccess ? <Alert tone="success">Personal details saved.</Alert> : null}
+      {mutation.isSuccess ? <Alert tone="success">Your details are saved.</Alert> : null}
 
       <div className="flex justify-end">
         <Button type="submit" disabled={mutation.isPending || !isDirty}>

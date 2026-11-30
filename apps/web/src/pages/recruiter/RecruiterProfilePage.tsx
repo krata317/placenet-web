@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { RecruiterProfile } from '@campusconnect/shared';
-import { recruiterProfileSchema } from '@campusconnect/shared';
+import type { RecruiterProfile } from '@placenet/shared';
+import { recruiterProfileSchema } from '@placenet/shared';
 import { Alert, ErrorState, LoadingState, PageHeader } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/form';
-import { Card, CardContent } from '@/components/ui/card';
 import { api, errorMessage } from '@/lib/api';
 import { applyFieldErrors, resolver } from '@/lib/form';
 
@@ -18,7 +18,7 @@ type CompanyForm = {
   description: string;
 };
 
-export const RecruiterCompanyPage = () => {
+export const RecruiterProfilePage = () => {
   const queryClient = useQueryClient();
 
   const profile = useQuery({
@@ -64,37 +64,37 @@ export const RecruiterCompanyPage = () => {
     onError: (error) => applyFieldErrors(error, setError),
   });
 
-  if (profile.isLoading) return <LoadingState label="Loading company profile" />;
+  if (profile.isLoading) return <LoadingState label="Loading profile" />;
   if (profile.isError) return <ErrorState message={errorMessage(profile.error)} onRetry={() => profile.refetch()} />;
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Company profile"
-        description="Shown to institutes when they review your hiring requests."
-      />
+    <div className="space-y-6">
+      <PageHeader title="Company profile" description="This is what placement teams see when they review your requests." />
 
       <Card>
-        <CardContent className="pt-5">
-          <form className="space-y-4" onSubmit={handleSubmit((values) => save.mutate(values))} noValidate>
+        <CardHeader>
+          <CardTitle>Company details</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form className="space-y-5" onSubmit={handleSubmit((values) => save.mutate(values))} noValidate>
             {save.isError ? <Alert tone="error">{errorMessage(save.error)}</Alert> : null}
-            {save.isSuccess ? <Alert tone="success">Company profile saved.</Alert> : null}
-
-            <Field
-              label="Company name"
-              htmlFor="companyName"
-              error={errors.companyName?.message}
-              hint="Company names are unique on Campus Connect."
-              required
-            >
-              <Input id="companyName" {...register('companyName')} />
-            </Field>
-
-            <Field label="Website" htmlFor="website" error={errors.website?.message}>
-              <Input id="website" placeholder="https://" {...register('website')} />
-            </Field>
+            {save.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Company name"
+                htmlFor="companyName"
+                error={errors.companyName?.message}
+                hint="Must be unique across Placenet."
+                required
+              >
+                <Input id="companyName" {...register('companyName')} />
+              </Field>
+
+              <Field label="Website" htmlFor="website" error={errors.website?.message}>
+                <Input id="website" placeholder="https://" {...register('website')} />
+              </Field>
+
               <Field label="Contact person" htmlFor="contactPersonName" error={errors.contactPersonName?.message} required>
                 <Input id="contactPersonName" {...register('contactPersonName')} />
               </Field>
@@ -104,14 +104,17 @@ export const RecruiterCompanyPage = () => {
             </div>
 
             <Field label="About the company" htmlFor="description" error={errors.description?.message}>
-              <Textarea id="description" {...register('description')} />
+              <Textarea
+                id="description"
+                placeholder="What your team builds, and the kind of early-career talent you look for."
+                {...register('description')}
+              />
             </Field>
 
-            <div className="flex items-center gap-3">
+            <div className="flex justify-end">
               <Button type="submit" disabled={save.isPending || !isDirty}>
                 Save changes
               </Button>
-              <p className="text-xs text-muted-foreground">Your sign-in email cannot be changed here.</p>
             </div>
           </form>
         </CardContent>

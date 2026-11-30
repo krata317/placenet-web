@@ -1,5 +1,8 @@
 export type Role = 'STUDENT' | 'RECRUITER' | 'INSTITUTE_ADMIN';
 
+/** Why an account is scheduled for deletion. */
+export type DeletionSource = 'SELF' | 'INSTITUTE' | 'INSTITUTE_CLOSED';
+
 /**
  * An institute is the tenant boundary: its administrator, students, skills,
  * hiring requests and notifications all belong to exactly one institute.
@@ -81,6 +84,8 @@ export interface SkillSummary {
 export interface StudentProfile {
   id: string;
   fullName: string;
+  /** The institute's own registration or roll number for this student. */
+  rollNumber: string;
   email: string;
   dateOfBirth: string | null;
   gender: Gender | null;
@@ -137,8 +142,9 @@ export interface ReviewEvent {
   fromStatus: string | null;
   toStatus: string;
   note: string | null;
+  /** `SYSTEM` marks an automatic decision, such as closing requests when an account is removed. */
   actorRole: string;
-  actorId: string;
+  actorId: string | null;
   at: string;
 }
 
@@ -240,6 +246,13 @@ export interface AuthUser {
   /** The institute this account belongs to. Resolved from the database on every request. */
   institute: InstituteSummary | null;
   emailNotifications: boolean;
+  /**
+   * Set while the account is scheduled for deletion. The account can sign in to
+   * cancel, but every other area is closed until it does.
+   */
+  deletionScheduledAt: string | null;
+  /** Who scheduled it, so the notice can explain why. */
+  deletionSource: DeletionSource | null;
 }
 
 export interface ProfileCompletion {
@@ -266,16 +279,21 @@ export interface Paginated<T> {
 
 export interface InstituteStats {
   students: number;
+  /** Active students plus those scheduled for removal; the list shows both. */
+  studentsLeaving: number;
   skills: number;
   requestsAwaitingReview: number;
   approvedRequests: number;
   notificationsSent: number;
   dispatches: number;
+  /** Onboarding requests waiting for an institute decision. */
+  pendingOnboarding: number;
 }
 
 export interface InstituteStudentListItem {
   id: string;
   fullName: string;
+  rollNumber: string;
   email: string;
   city: string | null;
   state: string | null;
@@ -288,6 +306,9 @@ export interface InstituteStudentListItem {
   undergradScoreValue: number | null;
   undergradScoreScale: number | null;
   skillCount: number;
+  /** True while the institute has scheduled this student for deletion. */
+  pendingDeletion: boolean;
+  deletionScheduledAt: string | null;
 }
 
 export interface DispatchSummary {
@@ -314,7 +335,7 @@ export interface RegistrationStartResult {
   pendingId: string;
   email: string;
   expiresAt: string;
-  /** Present for institute registrations so the form can show the official record. */
+  /** Present for institute registrations: the official AISHE record that was verified. */
   institution?: InstitutionLookup;
 }
 
@@ -329,8 +350,156 @@ export interface RegistrationLinkInfo {
   expiresAt: string;
 }
 
-export interface StudentCodeView {
-  /** Only shown immediately after generation or rotation; the server stores a hash. */
+/** A skill in an institute's catalogue, as its administrator sees it. */
+export interface SkillRecord extends SkillSummary {
+  nameKey: string;
+  createdAt: string;
+  updatedAt: string;
+  /** How many student profiles and job roles reference this skill. */
+  usageCount: number;
+}
+
+/**
+ * One student on a role's shortlist. `fullName` and `email` are `null` when the
+ * student deleted their account: the row stays for the historical record, but
+ * carries no personal details.
+ */
+export interface ShortlistEntry {
+  studentId: string;
+  fullName: string | null;
+  rollNumber: string | null;
+  email: string | null;
+  emailNotifications: boolean;
+  deleted: boolean;
+  status: ShortlistStatus;
+  shortlistedAt: string | null;
+  dispatchedAt: string | null;
+  notificationId: string | null;
+  readAt: string | null;
+}
+
+/** Everything the candidate review screen needs for one role. */
+export interface CandidateListResult {
+  role: JobRole;
+  request: { id: string; title: string; status: RequestStatus; assessmentInstructions: string | null };
+  recruiter: { id: string; name: string | null };
+  /** True when the recruiter deleted their account; the role is then read-only. */
+  recruiterDeleted: boolean;
+  candidates: CandidateEvaluation[];
+  /** Students that matched the search and were evaluated in this pass. */
+  totalStudents: number;
+  eligibleCount: number;
+  shortlistCount: number;
+  page: number;
+  pageSize: number;
+  /** True when the search matched more students than one pass can evaluate. */
+  truncated: boolean;
+  /** The maximum number of students evaluated in one pass. */
+  evaluationLimit: number;
+}
+
+/** One row of a student's shortlist history, shown on the student detail page. */
+export interface StudentShortlistHistoryItem {
+  roleId: string;
+  roleTitle: string;
+  requestId: string;
+  requestTitle: string;
+  /** `null` once the recruiter's account has been deleted. */
+  recruiterName: string | null;
+  status: ShortlistStatus;
+  shortlistedAt: string | null;
+  dispatchedAt: string | null;
+  notificationReadAt: string | null;
+}
+
+/** The administrator's view of one student. */
+export interface InstituteStudentDetail {
+  profile: StudentProfile;
+  completion: ProfileCompletion;
+  shortlistHistory: StudentShortlistHistoryItem[];
+  notificationCount: number;
+  /** True while the institute has scheduled this student for deletion. */
+  pendingDeletion: boolean;
+  deletionScheduledAt: string | null;
+  /** Who scheduled the removal, and when. Null unless pendingDeletion. */
+  deletionRequestedByName: string | null;
+  deletionRequestedAt: string | null;
+}
+
+export type OnboardingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+
+/** One student waiting for (or already given) an institute decision. */
+export interface OnboardingRequestSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  rollNumber: string;
+  status: OnboardingStatus;
+  createdAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+  /** The administrator who approved or rejected it, when there was one. */
+  decidedByName: string | null;
+}
+
+/** Returned when a student submits the join form; no account exists yet. */
+export interface OnboardingSubmitResult {
+  status: 'PENDING';
+  requestId: string;
+  expiresAt: string;
+}
+
+/** An address the institute has blocked after rejecting a request. */
+export interface BannedEmail {
+  id: string;
+  email: string;
+  reason: string | null;
+  createdAt: string;
+}
+
+/** Returned when a deletion is scheduled instead of performed immediately. */
+export interface DeletionScheduleResult {
+  deletionScheduledAt: string;
+}
+
+/**
+ * What a password-reset link points at. A scheduled account must be restored
+ * before it can choose a new password.
+ */
+export interface PasswordResetContext {
+  state: 'OK' | 'SCHEDULED' | 'INVALID';
+  deletionScheduledAt: string | null;
+  role: Role | null;
+}
+
+/** A page of a student's notifications, with the unread count for the header. */
+export interface NotificationPage extends Paginated<NotificationRecord> {
+  unread: number;
+}
+
+/** The institute's own settings screen. The student code itself is never returned. */
+export interface InstituteSettings {
+  id: string;
+  aisheCode: string;
+  name: string;
+  state: string;
+  district: string;
+  website: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  active: boolean;
+  studentCodeUpdatedAt: string | null;
+}
+
+/** Returned when the institute student code is generated or rotated. */
+export interface StudentCodeResult {
+  code: string;
+  updatedAt: string;
+}
+
+/** Returned when an administrator reveals the current code. */
+export interface StudentCodeReveal {
+  /** Null when the code predates encrypted storage; rotating fixes that. */
   code: string | null;
   updatedAt: string | null;
 }

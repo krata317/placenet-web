@@ -5,7 +5,6 @@ import {
   formatDate,
   formatMonths,
   getCookie,
-  relativeTime,
   scoreText,
   statusLabel,
   statusTone,
@@ -42,7 +41,7 @@ describe('formatMonths', () => {
 describe('statusLabel and statusTone', () => {
   it('maps every workflow status to a readable label', () => {
     expect(statusLabel('CHANGES_REQUESTED')).toBe('Changes requested');
-    expect(statusLabel('PENDING')).toBe('Pending approval');
+    expect(statusLabel('DISPATCHED')).toBe('Sent');
     expect(statusLabel('SOMETHING_ELSE')).toBe('SOMETHING_ELSE');
   });
 
@@ -57,20 +56,13 @@ describe('date helpers', () => {
   it('renders a dash for empty or invalid input', () => {
     expect(formatDate(null)).toBe('—');
     expect(formatDate('not-a-date')).toBe('—');
-    expect(relativeTime(undefined)).toBe('—');
-  });
-
-  it('describes recent timestamps relatively', () => {
-    expect(relativeTime(new Date().toISOString())).toBe('just now');
-    expect(relativeTime(new Date(Date.now() - 5 * 60 * 1000).toISOString())).toBe('5 min ago');
-    expect(relativeTime(new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString())).toBe('3 h ago');
   });
 });
 
 describe('getCookie', () => {
   it('reads a cookie value and returns null when absent', () => {
-    document.cookie = 'cc.csrf=abc123';
-    expect(getCookie('cc.csrf')).toBe('abc123');
+    document.cookie = 'placenet.csrf=abc123';
+    expect(getCookie('placenet.csrf')).toBe('abc123');
     expect(getCookie('missing')).toBeNull();
   });
 });

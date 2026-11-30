@@ -9,7 +9,7 @@ import {
   profileUpdateSchema,
   skillSelectionSchema,
   undergradSchema,
-} from '@campusconnect/shared';
+} from '@placenet/shared';
 import { studentService } from '../services/student.service';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
 import { currentInstituteId, currentUser, requireAuth, requireRole } from '../middleware/auth';
@@ -137,8 +137,22 @@ studentRouter.get(
 studentRouter.get(
   '/me/notifications',
   asyncHandler(async (req, res) => {
-    const query = parseQuery(paginationSchema, req.query);
-    const result = await studentService.listNotifications(currentUser(req).id, currentInstituteId(req), query.page, query.pageSize);
+    const query = parseQuery(
+      paginationSchema.extend({
+        unreadOnly: z
+          .union([z.literal('true'), z.literal('false')])
+          .optional()
+          .transform((value) => value === 'true'),
+      }),
+      req.query,
+    );
+    const result = await studentService.listNotifications(
+      currentUser(req).id,
+      currentInstituteId(req),
+      query.page,
+      query.pageSize,
+      query.unreadOnly,
+    );
     res.json(result);
   }),
 );
@@ -149,13 +163,5 @@ studentRouter.post(
     const { id } = parseBody(notificationParamsSchema, req.params);
     await studentService.markNotificationRead(currentUser(req).id, currentInstituteId(req), id);
     res.json({ ok: true });
-  }),
-);
-
-studentRouter.get(
-  '/me/shortlists',
-  asyncHandler(async (req, res) => {
-    const items = await studentService.shortlistHistory(currentUser(req).id, currentInstituteId(req));
-    res.json({ items });
   }),
 );

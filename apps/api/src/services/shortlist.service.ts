@@ -1,24 +1,16 @@
-import type { CandidateEvaluation, JobRole, ShortlistStatus } from '@campusconnect/shared';
+import type { CandidateListResult, ShortlistStatus } from '@placenet/shared';
 import { requestRepository } from '../repositories/request.repository';
 import { studentRepository } from '../repositories/student.repository';
 import { skillRepository } from '../repositories/skill.repository';
 import { shortlistRepository } from '../repositories/shortlist.repository';
 import { buildSkillNameMap, evaluateCandidate } from './eligibility.service';
+import { getEvaluationRows } from '../lib/evaluationCache';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { emailService } from './email.service';
 import { logger } from '../lib/logger';
 
-export interface CandidateListResult {
-  role: JobRole;
-  request: { id: string; title: string; status: string; assessmentInstructions: string | null };
-  recruiter: { id: string; name: string | null };
-  /** True when the recruiter deleted their account; shortlisting is then locked. */
-  recruiterDeleted: boolean;
-  candidates: CandidateEvaluation[];
-  totalStudents: number;
-  eligibleCount: number;
-  shortlistCount: number;
-}
+/** One candidate pass evaluates at most this many students. */
+const EVALUATION_LIMIT = 5000;
 
 const composeMessage = (params: {
   recruiterName: string;
@@ -44,29 +36,56 @@ const composeMessage = (params: {
 export const shortlistService = {
   async getRoleContext(roleId: string, instituteId: string) {
     const context = await requestRepository.getRoleContext(roleId, instituteId);
-    if (!context) throw notFound('Job role not found');
+    if (!context) throw notFound("We couldn't find that role.");
     return context;
   },
 
-  async getCandidates(roleId: string, instituteId: string, eligibleOnly: boolean): Promise<CandidateListResult> {
+  /**
+   * One pass over the matching students. The cap protects memory; when a search
+   * matches more, the response says so instead of silently dropping rows.
+   */
+  async getCandidates(
+    roleId: string,
+    instituteId: string,
+    options: { eligibleOnly: boolean; q: string; page: number; pageSize: number },
+  ): Promise<CandidateListResult> {
     const context = await this.getRoleContext(roleId, instituteId);
-    const [skills, students, shortlist] = await Promise.all([
+    const [skills, allStudents, shortlist] = await Promise.all([
       skillRepository.list(instituteId, { q: '', activeOnly: false }),
-      studentRepository.listForEvaluation(instituteId),
+      getEvaluationRows(instituteId, () => studentRepository.listForEvaluation(instituteId, EVALUATION_LIMIT + 1)),
       shortlistRepository.listForRole(roleId, instituteId),
     ]);
+
+    // Search runs against the cached rows, so paging or re-searching does not
+    // read the graph again.
+    const needle = options.q.trim().toLowerCase();
+    const matched = needle
+      ? allStudents.filter(
+          (student) =>
+            student.fullName.toLowerCase().includes(needle) ||
+            student.email.toLowerCase().includes(needle) ||
+            student.rollNumber.toLowerCase().includes(needle),
+        )
+      : allStudents;
+
+    const truncated = matched.length > EVALUATION_LIMIT;
+    const evaluated = truncated ? matched.slice(0, EVALUATION_LIMIT) : matched;
 
     const nameMap = buildSkillNameMap(skills);
     const shortlistMap = new Map<string, ShortlistStatus>(shortlist.map((entry) => [entry.studentId, entry.status as ShortlistStatus]));
 
-    const evaluations = students.map((student) => {
+    const evaluations = evaluated.map((student) => {
       const evaluation = evaluateCandidate(student, context.role.criteria, nameMap);
       return { ...evaluation, shortlistStatus: shortlistMap.get(student.id) ?? null };
     });
 
     const eligibleCount = evaluations.filter((evaluation) => evaluation.eligible).length;
-    const filtered = eligibleOnly ? evaluations.filter((evaluation) => evaluation.eligible) : evaluations;
+    const filtered = options.eligibleOnly ? evaluations.filter((evaluation) => evaluation.eligible) : evaluations;
     filtered.sort((a, b) => Number(b.eligible) - Number(a.eligible) || a.fullName.localeCompare(b.fullName));
+
+    const pageSize = Math.min(Math.max(options.pageSize, 1), 100);
+    const page = Math.max(options.page, 1);
+    const start = (page - 1) * pageSize;
 
     return {
       role: context.role,
@@ -78,10 +97,14 @@ export const shortlistService = {
       },
       recruiter: context.recruiter,
       recruiterDeleted: context.recruiterDeleted,
-      candidates: filtered,
-      totalStudents: students.length,
+      candidates: filtered.slice(start, start + pageSize),
+      totalStudents: evaluated.length,
       eligibleCount,
       shortlistCount: shortlist.length,
+      page,
+      pageSize,
+      truncated,
+      evaluationLimit: EVALUATION_LIMIT,
     };
   },
 
@@ -126,8 +149,9 @@ export const shortlistService = {
 
     const [skills, students] = await Promise.all([
       skillRepository.list(input.instituteId, { q: '', activeOnly: false }),
-      studentRepository.listForEvaluation(input.instituteId),
-    ]);
+      getEvaluationRows(input.instituteId, () =>
+        studentRepository.listForEvaluation(input.instituteId, EVALUATION_LIMIT + 1),
+      ),    ]);
     const nameMap = buildSkillNameMap(skills);
     const byId = new Map(students.map((student) => [student.id, student]));
 
@@ -205,9 +229,5 @@ export const shortlistService = {
   async getShortlist(roleId: string, instituteId: string) {
     await this.getRoleContext(roleId, instituteId);
     return shortlistRepository.listForRole(roleId, instituteId);
-  },
-
-  async listDispatches(instituteId: string) {
-    return shortlistRepository.listDispatches(instituteId);
   },
 };

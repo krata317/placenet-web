@@ -2,7 +2,7 @@ import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDatabase, disconnectTestDatabase, hasTestDb, resetDatabase, testDbSkipReason } from '../helpers/db';
 import { createInstituteFixture, createRecruiterFixture, createStudentFixture, type InstituteFixture } from '../helpers/fixtures';
 import { clearOutbox } from '../../src/email/mailer';
-import { emptyCriteria } from '@campusconnect/shared';
+import { emptyCriteria } from '@placenet/shared';
 
 const describeDb = hasTestDb ? describe : describe.skip;
 
@@ -311,7 +311,7 @@ describeDb('hiring request pipeline', () => {
 
   it('sends one recruiter account to several institutes', async () => {
     const northfield = await createInstituteFixture();
-    const lakeside = await createInstituteFixture({ name: 'Lakeside College' });
+    const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
     const recruiter = await createRecruiterFixture();
 
     const toA = await recruiter.client.post('/api/recruiter/requests', {

@@ -24,45 +24,31 @@ export function formatDateTime(value: string | null | undefined): string {
   return date.toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export function relativeTime(value: string | null | undefined): string {
-  if (!value) return '—';
-  const date = new Date(value).getTime();
-  if (Number.isNaN(date)) return '—';
-  const diff = Date.now() - date;
-  const minutes = Math.round(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days} d ago`;
-  return formatDate(value);
-}
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Draft',
+  SUBMITTED: 'Submitted',
+  APPROVED: 'Approved',
+  CHANGES_REQUESTED: 'Changes requested',
+  REJECTED: 'Rejected',
+  NONE: 'No shortlist',
+  DISPATCHED: 'Sent',
+};
 
-export const statusLabel = (status: string): string =>
-  ({
-    DRAFT: 'Draft',
-    SUBMITTED: 'Submitted',
-    APPROVED: 'Approved',
-    CHANGES_REQUESTED: 'Changes requested',
-    REJECTED: 'Rejected',
-    PENDING: 'Pending approval',
-    NONE: 'No shortlist',
-    DISPATCHED: 'Dispatched',
-  })[status] ?? status;
+export const statusLabel = (status: string): string => STATUS_LABELS[status] ?? status;
 
-export const statusTone = (status: string): 'default' | 'secondary' | 'success' | 'warning' | 'destructive' | 'outline' =>
-  ({
-    DRAFT: 'secondary',
-    SUBMITTED: 'warning',
-    APPROVED: 'success',
-    CHANGES_REQUESTED: 'warning',
-    REJECTED: 'destructive',
-    PENDING: 'warning',
-    NONE: 'outline',
-    DRAFT_SHORTLIST: 'warning',
-    DISPATCHED: 'success',
-  })[status] as 'default' | 'secondary' | 'success' | 'warning' | 'destructive' | 'outline' ?? 'outline';
+export type StatusTone = 'default' | 'secondary' | 'success' | 'warning' | 'destructive' | 'outline';
+
+const STATUS_TONES: Record<string, StatusTone> = {
+  DRAFT: 'secondary',
+  SUBMITTED: 'warning',
+  APPROVED: 'success',
+  CHANGES_REQUESTED: 'warning',
+  REJECTED: 'destructive',
+  NONE: 'outline',
+  DISPATCHED: 'success',
+};
+
+export const statusTone = (status: string): StatusTone => STATUS_TONES[status] ?? 'outline';
 
 export const scoreText = (type: string | null, value: number | null, scale: number | null): string => {
   if (value === null || value === undefined) return '—';

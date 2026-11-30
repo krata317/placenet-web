@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import type { AuthUser, Role } from '@campusconnect/shared';
+import type { AuthUser, Role } from '@placenet/shared';
 import { api, ApiError } from '@/lib/api';
 
 export const meQueryKey = ['auth', 'me'] as const;

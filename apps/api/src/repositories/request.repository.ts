@@ -1,7 +1,7 @@
 import { readOne, readQuery, withTransaction } from '../db/neo4j';
 import { newId, nowIso } from '../lib/ids';
-import { emptyCriteria } from '@campusconnect/shared';
-import type { HiringRequest, JobCriteria, JobRole, RequestStatus, ReviewEvent } from '@campusconnect/shared';
+import { emptyCriteria } from '@placenet/shared';
+import type { HiringRequest, JobCriteria, JobRole, RequestStatus, ReviewEvent } from '@placenet/shared';
 import type { ManagedTransaction } from 'neo4j-driver';
 
 export interface RoleInput {
@@ -122,12 +122,15 @@ const REQUEST_BASE = `MATCH (rec)-[:SUBMITTED]->(h:HiringRequest)
 MATCH (h)-[:SENT_TO]->(i)`;
 
 const REQUEST_RETURN = `OPTIONAL MATCH (h)-[:HAS_REVIEW_EVENT]->(ev:ReviewEvent)
-WITH h, rec, i, ev
+WITH h, rec, i, ev,
+     (rec:DeletedRecruiter OR (rec:PendingDeletion AND rec.deletionKind = 'RECRUITER')) AS recruiterGone,
+     (i:DeletedInstitute OR (i:PendingDeletion AND i.deletionKind = 'INSTITUTE')) AS instituteGone
 ORDER BY ev.at DESC
 RETURN h { .id, .title, .assessmentInstructions, .status, .recruiterId, .instituteId,
            .submittedAt, .reviewedAt, .reviewNote, .createdAt, .updatedAt } AS request,
-       rec.companyName AS recruiterName, i.name AS instituteName,
-       rec:DeletedRecruiter AS recruiterDeleted, i:DeletedInstitute AS instituteDeleted,
+       CASE WHEN recruiterGone THEN null ELSE rec.companyName END AS recruiterName,
+       CASE WHEN instituteGone THEN null ELSE i.name END AS instituteName,
+       recruiterGone AS recruiterDeleted, instituteGone AS instituteDeleted,
        collect(ev { .id, .action, .fromStatus, .toStatus, .note, .actorRole, .actorId, .at }) AS reviewEvents
 ORDER BY request.createdAt DESC`;
 
@@ -276,7 +279,7 @@ export const requestRepository = {
         { requestId: input.requestId, recruiterId: input.recruiterId },
       );
       const record = owned.records[0];
-      if (!record) throw new Error('Hiring request not found');
+      if (!record) throw new Error("We couldn't find that request.");
       const instituteId = record.get('instituteId') as string;
 
       await tx.run('MATCH (h:HiringRequest {id: $requestId})-[:CONTAINS_ROLE]->(j:JobRole) DETACH DELETE j', {

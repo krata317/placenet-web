@@ -1,5 +1,5 @@
 {
-  "name": "@campusconnect/api",
+  "name": "@placenet/api",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -18,7 +18,7 @@
     "db:seed": "tsx src/scripts/seed-institute.ts"
   },
   "dependencies": {
-    "@campusconnect/shared": "1.0.0",
+    "@placenet/shared": "1.0.0",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

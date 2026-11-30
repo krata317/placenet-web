@@ -26,7 +26,7 @@ if (!uri || !password || !database) {
 if (database === env.NEO4J_DATABASE && uri === env.NEO4J_URI) {
   fail(
     `Refusing to continue: TEST_NEO4J_DATABASE is "${database}", the same database the application uses.\n` +
-      'The integration tests delete all data in their target database. Use a separate name such as campusconnecttest.',
+      'The integration tests delete all data in their target database. Use a separate name such as placenet_test.',
   );
 }
 
@@ -54,7 +54,8 @@ async function main(): Promise<void> {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`\nCould not create "${database}": ${message}`);
       console.error(
-        'Multi-database creation needs Neo4j Enterprise, Aura, or a dedicated second instance.\n' +
+        'A database name may only contain letters, numbers, dots and dashes.\n' +
+          'Creating a database also needs Neo4j Enterprise, Aura, or a dedicated second instance.\n' +
           'If you are on Community edition, point TEST_NEO4J_URI at a separate Neo4j instance (for example a Docker container),\n' +
           'or set TEST_NEO4J_ALLOW_SHARED_DB=true and accept that the test run wipes the target database.',
       );

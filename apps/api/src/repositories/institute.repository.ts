@@ -1,7 +1,8 @@
 import { readOne, readQuery, withTransaction, writeQuery } from '../db/neo4j';
 import { newId, nowIso } from '../lib/ids';
+import { encryptSecret } from '../lib/crypto';
 import { hashStudentCode } from '../lib/tokens';
-import type { Institute, InstituteSummary } from '@campusconnect/shared';
+import type { Institute, InstituteSummary } from '@placenet/shared';
 
 interface InstituteNode {
   id: string;
@@ -14,15 +15,22 @@ interface InstituteNode {
   contactPhone: string | null;
   active: boolean;
   studentCodeHash: string | null;
+  studentCodeEnc: string | null;
   studentCodeUpdatedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 const PROJECTION = `i { .id, .aisheCode, .name, .state, .district, .website, .contactEmail,
-  .contactPhone, .active, .studentCodeHash, .studentCodeUpdatedAt, .createdAt, .updatedAt } AS institute`;
+  .contactPhone, .active, .studentCodeHash, .studentCodeEnc, .studentCodeUpdatedAt, .createdAt, .updatedAt } AS institute`;
 
-const toInstitute = (node: InstituteNode): Institute & { studentCodeHash: string | null; studentCodeUpdatedAt: string | null } => ({
+const toInstitute = (
+  node: InstituteNode,
+): Institute & {
+  studentCodeHash: string | null;
+  studentCodeEnc: string | null;
+  studentCodeUpdatedAt: string | null;
+} => ({
   id: node.id,
   aisheCode: node.aisheCode,
   name: node.name,
@@ -35,6 +43,7 @@ const toInstitute = (node: InstituteNode): Institute & { studentCodeHash: string
   createdAt: node.createdAt,
   updatedAt: node.updatedAt ?? node.createdAt,
   studentCodeHash: node.studentCodeHash ?? null,
+  studentCodeEnc: node.studentCodeEnc ?? null,
   studentCodeUpdatedAt: node.studentCodeUpdatedAt ?? null,
 });
 
@@ -81,11 +90,6 @@ export const instituteRepository = {
     return row ? toInstitute(row.institute) : null;
   },
 
-  async count(): Promise<number> {
-    const row = await readOne<{ total: number }>('MATCH (i:Institute) RETURN count(i) AS total');
-    return row?.total ?? 0;
-  },
-
   /**
    * Creates the institute and its first administrator in one transaction.
    * Returns null when the AISHE code, email or username is already taken, so
@@ -115,7 +119,8 @@ export const instituteRepository = {
         `CREATE (i:Institute {
            id: $instituteId, aisheCode: $aisheCode, name: $name, state: $state, district: $district,
            website: $website, contactEmail: $contactEmail, contactPhone: $contactPhone,
-           active: true, studentCodeHash: $studentCodeHash, studentCodeUpdatedAt: $now,
+           active: true, studentCodeHash: $studentCodeHash, studentCodeEnc: $studentCodeEnc,
+           studentCodeUpdatedAt: $now,
            createdAt: $now, updatedAt: $now
          })
          CREATE (a:InstituteAdmin {
@@ -134,6 +139,7 @@ export const instituteRepository = {
           contactEmail: institute.contactEmail,
           contactPhone: institute.contactPhone,
           studentCodeHash: hashStudentCode(instituteId, institute.studentCode),
+          studentCodeEnc: encryptSecret(institute.studentCode),
           adminId,
           email: admin.email,
           username: admin.username,
@@ -158,10 +164,20 @@ export const instituteRepository = {
     return rows.length > 0;
   },
 
-  async setStudentCode(instituteId: string, studentCodeHash: string): Promise<void> {
+  /**
+   * Stores the hash used for verification and an encrypted copy so an
+   * administrator can reveal the code later.
+   */
+  async setStudentCode(instituteId: string, studentCode: string): Promise<void> {
     await writeQuery(
-      'MATCH (i:Institute {id: $id}) SET i.studentCodeHash = $hash, i.studentCodeUpdatedAt = $now, i.updatedAt = $now',
-      { id: instituteId, hash: studentCodeHash, now: nowIso() },
+      `MATCH (i:Institute {id: $id})
+       SET i.studentCodeHash = $hash, i.studentCodeEnc = $enc, i.studentCodeUpdatedAt = $now, i.updatedAt = $now`,
+      {
+        id: instituteId,
+        hash: hashStudentCode(instituteId, studentCode),
+        enc: encryptSecret(studentCode),
+        now: nowIso(),
+      },
     );
   },
 };

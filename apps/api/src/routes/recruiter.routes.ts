@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { hiringRequestCreateSchema, hiringRequestUpdateSchema, recruiterProfileSchema } from '@campusconnect/shared';
+import { hiringRequestCreateSchema, hiringRequestUpdateSchema, recruiterProfileSchema } from '@placenet/shared';
 import { recruiterService } from '../services/recruiter.service';
 import { requestService } from '../services/request.service';
 import { asyncHandler, parseBody } from '../lib/validation';
@@ -85,7 +85,13 @@ recruiterRouter.put(
   asyncHandler(async (req, res) => {
     const { id } = parseBody(idParams, req.params);
     const body = parseBody(hiringRequestUpdateSchema, req.body);
-    const request = await requestService.update(currentUser(req).id, id, toRequestInput(body));
+    const recruiterId = currentUser(req).id;
+    await requestService.update(recruiterId, id, toRequestInput(body));
+    // "Submit for review" in the editor is one action: save the edits and then
+    // submit them, so the button does what it says instead of only saving.
+    const request = body.submit
+      ? await requestService.submit(recruiterId, id)
+      : await requestService.getForRecruiter(id, recruiterId);
     res.json({ request });
   }),
 );

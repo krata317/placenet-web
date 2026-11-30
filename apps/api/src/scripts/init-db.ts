@@ -8,7 +8,7 @@ async function main(): Promise<void> {
   try {
     await verifyConnectivity();
   } catch (error) {
-    console.error('Cannot reach Neo4j. Start the Campus Connect database in Neo4j Desktop first.');
+    console.error('Cannot reach Neo4j. Start the Placenet database in Neo4j Desktop first.');
     console.error(`Details: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
     return;
@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   console.log(`Created or verified ${result.indexes.length} indexes:`);
   for (const name of result.indexes) console.log(`  - ${name}`);
   console.log('\nSchema initialisation complete. No business data was created.');
-  console.log('Next: npm run admin:bootstrap to create the first college and its administrator.');
+  console.log('Next: register an institute through the app, or run npm run db:seed for a local shortcut.');
 }
 
 main()

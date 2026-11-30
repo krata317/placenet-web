@@ -3,7 +3,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { env } from '../config/env';
 import { AppError } from '../lib/errors';
 
-export const CSRF_COOKIE = 'cc.csrf';
+export const CSRF_COOKIE = 'placenet.csrf';
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 const cookieOptions = {

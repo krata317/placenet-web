@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { RegistrationLinkInfo } from '@campusconnect/shared';
-import { Alert, Spinner } from '@/components/ui/feedback';
+import { KeyRound } from 'lucide-react';
+import type { RegistrationLinkInfo } from '@placenet/shared';
+import { Alert, LoadingState, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/form';
+import { CopyButton } from '@/components/ui/copy-button';
+import { Field, Input, PasswordInput } from '@/components/ui/form';
 import { AuthShell } from '@/components/shared/AuthShell';
 import { api, errorMessage } from '@/lib/api';
 
@@ -41,8 +43,8 @@ export const InstituteCompletePage = () => {
 
   if (!token) {
     return (
-      <AuthShell title="Registration link missing" subtitle="Open the link from your email exactly as it was sent.">
-        <Link to="/register/institute" className="text-sm font-medium text-primary hover:underline">
+      <AuthShell title="This link is incomplete" subtitle="Open the link from your email exactly as it was sent.">
+        <Link to="/register/institute" className="text-[13px] font-medium text-foreground underline underline-offset-4">
           Start the registration again
         </Link>
       </AuthShell>
@@ -51,18 +53,16 @@ export const InstituteCompletePage = () => {
 
   if (info.isLoading) {
     return (
-      <AuthShell title="Checking your link">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner /> Validating…
-        </div>
+      <AuthShell title="One moment">
+        <LoadingState label="Checking your link" />
       </AuthShell>
     );
   }
 
   if (info.isError) {
     return (
-      <AuthShell title="This link cannot be used" subtitle={errorMessage(info.error)}>
-        <Link to="/register/institute" className="text-sm font-medium text-primary hover:underline">
+      <AuthShell title="This link can't be used" subtitle={errorMessage(info.error)}>
+        <Link to="/register/institute" className="text-[13px] font-medium text-foreground underline underline-offset-4">
           Start the registration again
         </Link>
       </AuthShell>
@@ -72,29 +72,37 @@ export const InstituteCompletePage = () => {
   if (result) {
     return (
       <AuthShell
-        title={`${result.instituteName} is registered`}
-        subtitle={`Signed in as ${username}. Keep the student code below — you will need to share it with your students.`}
+        title={`${result.instituteName} is ready`}
+        subtitle={`Your administrator username is ${username}.`}
         footer={
-          <Link to="/login" className="font-medium text-primary hover:underline">
+          <Link to="/login" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
             Go to sign in
           </Link>
         }
       >
-        <div className="rounded-md border border-border bg-muted/60 px-4 py-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Institute student code</p>
-          <p className="mt-1 break-all font-mono text-sm text-foreground">{result.studentCode}</p>
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-border bg-muted/30 p-5">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              <KeyRound className="h-3.5 w-3.5" />
+              Institute code
+            </div>
+            <p className="mt-3 break-all font-mono text-[13px] leading-relaxed text-foreground">{result.studentCode}</p>
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Share this with your students so they can join. For security, it is shown only once.
+              </p>
+              <CopyButton value={result.studentCode} />
+            </div>
+          </div>
+
+          {result.emailSent ? (
+            <p className="text-[12px] text-muted-foreground">A copy is on its way to your inbox.</p>
+          ) : (
+            <Alert tone="warning" title="Save your code now">
+              We couldn't email the confirmation, so this is the only copy on screen.
+            </Alert>
+          )}
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">
-          You can view or rotate this code at any time from institute settings. Rotating it only affects future student
-          registrations.
-        </p>
-        {result.emailSent ? (
-          <p className="mt-2 text-xs text-muted-foreground">A confirmation email is on its way.</p>
-        ) : (
-          <Alert tone="warning" title="Confirmation email could not be sent">
-            Your institute was created, but the email failed. The code above is the only copy — save it now.
-          </Alert>
-        )}
       </AuthShell>
     );
   }
@@ -103,12 +111,12 @@ export const InstituteCompletePage = () => {
 
   return (
     <AuthShell
-      title="Finish your institute registration"
+      title="Set up your administrator account"
       subtitle={`${data.instituteName ?? 'Your institute'} · ${data.email}`}
       wide
     >
       <form
-        className="space-y-4"
+        className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault();
           complete.mutate();
@@ -125,37 +133,33 @@ export const InstituteCompletePage = () => {
           </Field>
         </div>
 
-        <Field label="Administrator username" htmlFor="username" hint="Used to sign in. Lowercase letters, numbers, dots, underscores or hyphens." required>
-          <Input
-            id="username"
-            value={username}
-            onChange={(event) => setUsername(event.target.value.toLowerCase())}
-            autoComplete="username"
-          />
-        </Field>
-
-        <Field label="Password" htmlFor="password" hint="At least 8 characters." required>
-          <Input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="new-password"
-          />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Username" htmlFor="username" hint="Lowercase letters, numbers, dots, underscores or hyphens." required>
+            <Input
+              id="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value.toLowerCase())}
+              autoComplete="username"
+            />
+          </Field>
+          <Field label="Password" htmlFor="password" hint="At least 8 characters." required>
+            <PasswordInput
+              id="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="new-password"
+            />
+          </Field>
+        </div>
 
         <Field label="Institute website" htmlFor="website" hint="Optional">
           <Input id="website" value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="https://" />
         </Field>
 
-        <Button type="submit" className="w-full" disabled={complete.isPending}>
+        <Button type="submit" size="lg" className="w-full" disabled={complete.isPending}>
           {complete.isPending ? <Spinner /> : null}
-          Create institute account
+          Create my account
         </Button>
-
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          On completion we generate the shared student verification code for your institute and email it to {data.email}.
-        </p>
       </form>
     </AuthShell>
   );

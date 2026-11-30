@@ -8,3 +8,9 @@ export const DELETED_ACCOUNT_NOTICE = {
   RECRUITER: 'This recruiter no longer exists on the platform.',
   INSTITUTE: 'This institute no longer exists on the platform.',
 } as const;
+
+/** How long an onboarding request waits for an institute decision. */
+export const ONBOARDING_WINDOW_DAYS = 14;
+
+/** How long a scheduled deletion waits before it becomes permanent. */
+export const DELETION_GRACE_DAYS = 14;

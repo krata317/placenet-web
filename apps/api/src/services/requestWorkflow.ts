@@ -1,4 +1,4 @@
-import type { RequestStatus } from '@campusconnect/shared';
+import type { RequestStatus } from '@placenet/shared';
 
 export type ReviewAction = 'APPROVE' | 'REJECT' | 'REQUEST_CHANGES';
 

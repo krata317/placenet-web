@@ -1,13 +1,14 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { AuthUser } from '@campusconnect/shared';
+import type { AuthUser } from '@placenet/shared';
 
 const authState: { user: AuthUser | null; isLoading: boolean } = { user: null, isLoading: false };
 
 vi.mock('@/hooks/useAuth', () => ({
   useCurrentUser: () => authState,
-  dashboardPathFor: (role: string) => `/${role.toLowerCase()}`,
+  dashboardPathFor: (role: string) =>
+    role === 'INSTITUTE_ADMIN' ? '/institute' : role === 'RECRUITER' ? '/recruiter' : '/student',
   meQueryKey: ['auth', 'me'],
 }));
 
@@ -20,7 +21,9 @@ const renderAt = (path: string) =>
         <Route path="/login" element={<p>Login screen</p>} />
         <Route path="/unauthorized" element={<p>Not allowed</p>} />
         <Route path="/student" element={<p>Student dashboard</p>} />
-        <Route path="/admin" element={<p>Admin dashboard</p>} />
+        <Route path="/recruiter" element={<p>Recruiter dashboard</p>} />
+        <Route path="/institute" element={<p>Institute dashboard</p>} />
+        <Route path="/account-scheduled" element={<p>Scheduled for deletion</p>} />
         <Route
           path="/guard/student"
           element={
@@ -41,7 +44,28 @@ const renderAt = (path: string) =>
     </MemoryRouter>,
   );
 
-const studentUser: AuthUser = { id: 'stu_1', role: 'STUDENT', email: 'asha@example.edu', displayName: 'Asha Verma' };
+const studentUser: AuthUser = {
+  id: 'stu_1',
+  role: 'STUDENT',
+  email: 'asha@example.edu',
+  displayName: 'Asha Verma',
+  institute: null,
+  emailNotifications: true,
+  deletionScheduledAt: null,
+  deletionSource: null,
+};
+
+const instituteAdmin: AuthUser = {
+  id: 'iad_1',
+  role: 'INSTITUTE_ADMIN',
+  email: 'admin@example.edu',
+  displayName: 'Placement Administrator',
+  username: 'admin',
+  institute: { id: 'ins_1', name: 'Northfield Institute', aisheCode: 'C-6560', state: 'Karnataka', district: 'Bengaluru' },
+  emailNotifications: true,
+  deletionScheduledAt: null,
+  deletionSource: null,
+};
 
 describe('RequireRole', () => {
   beforeEach(() => {
@@ -60,11 +84,11 @@ describe('RequireRole', () => {
     authState.isLoading = true;
     renderAt('/guard/student');
 
-    expect(screen.getByText(/loading campus connect/i)).toBeInTheDocument();
+    expect(screen.getByText(/loading placenet/i)).toBeInTheDocument();
   });
 
   it('sends a signed-in user of the wrong role to the unauthorized page', () => {
-    authState.user = { ...studentUser, role: 'EMPLOYER' };
+    authState.user = { ...studentUser, role: 'RECRUITER' };
     renderAt('/guard/student');
 
     expect(screen.getByText('Not allowed')).toBeInTheDocument();
@@ -75,6 +99,14 @@ describe('RequireRole', () => {
     renderAt('/guard/student');
 
     expect(screen.getByText('Protected student area')).toBeInTheDocument();
+  });
+
+  it('sends an account scheduled for deletion to the deletion screen, not the portal', () => {
+    authState.user = { ...studentUser, deletionScheduledAt: '2026-12-14T00:00:00.000Z' };
+    renderAt('/guard/student');
+
+    expect(screen.getByText('Scheduled for deletion')).toBeInTheDocument();
+    expect(screen.queryByText('Protected student area')).not.toBeInTheDocument();
   });
 });
 
@@ -90,7 +122,7 @@ describe('GuestOnly', () => {
     expect(screen.getByText('Sign in form')).toBeInTheDocument();
   });
 
-  it('redirects an already signed-in user to their own dashboard', () => {
+  it('redirects an already signed-in student to their own dashboard', () => {
     authState.user = studentUser;
     renderAt('/guest');
 
@@ -98,10 +130,10 @@ describe('GuestOnly', () => {
     expect(screen.queryByText('Sign in form')).not.toBeInTheDocument();
   });
 
-  it('sends an administrator to the admin dashboard', () => {
-    authState.user = { id: 'adm_1', role: 'ADMIN', email: 'admin@example.edu', displayName: 'Admin' };
+  it('sends an institute administrator to the institute dashboard', () => {
+    authState.user = instituteAdmin;
     renderAt('/guest');
 
-    expect(screen.getByText('Admin dashboard')).toBeInTheDocument();
+    expect(screen.getByText('Institute dashboard')).toBeInTheDocument();
   });
 });

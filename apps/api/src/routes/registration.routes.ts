@@ -7,11 +7,11 @@ import {
   recruiterRegisterCompleteSchema,
   recruiterRegisterStartSchema,
   resendOtpSchema,
-} from '@campusconnect/shared';
+} from '@placenet/shared';
 import { registrationService } from '../services/registration.service';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
 import { registerLimiter, verificationLimiter } from '../middleware/rateLimit';
-import { findInstitution, searchInstitutions } from '../data/aishe';
+import { findInstitution } from '../data/aishe';
 
 const tokenQuery = z.object({ token: z.string().trim().min(20, 'This link is not valid') });
 
@@ -24,14 +24,6 @@ registrationRouter.get(
     const query = parseQuery(z.object({ code: z.string().trim().max(20).default('') }), req.query);
     const institution = findInstitution(query.code);
     res.json({ institution });
-  }),
-);
-
-registrationRouter.get(
-  '/institutions/search',
-  asyncHandler(async (req, res) => {
-    const query = parseQuery(z.object({ q: z.string().trim().max(120).default('') }), req.query);
-    res.json({ items: searchInstitutions(query.q, 8) });
   }),
 );
 

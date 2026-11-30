@@ -20,7 +20,7 @@ export const sessionRepository = {
   /** Ends every session belonging to one account (used after a password reset). */
   async destroyForUser(userId: string): Promise<number> {
     const rows = await writeQuery<{ removed: number }>(
-      'MATCH (s:Session {userId: $userId}) WITH s, count(s) AS removed DELETE s RETURN removed',
+      'MATCH (s:Session {userId: $userId}) DETACH DELETE s RETURN count(*) AS removed',
       { userId },
     );
     return rows[0]?.removed ?? 0;
@@ -32,7 +32,7 @@ export const sessionRepository = {
 
   async pruneExpired(now: string): Promise<number> {
     const rows = await writeQuery<{ removed: number }>(
-      'MATCH (s:Session) WHERE s.expiresAt < $now WITH s, count(s) AS removed DELETE s RETURN removed',
+      'MATCH (s:Session) WHERE s.expiresAt < $now DETACH DELETE s RETURN count(*) AS removed',
       { now },
     );
     return rows[0]?.removed ?? 0;

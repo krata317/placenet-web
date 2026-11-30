@@ -1,9 +1,8 @@
-import type { JobCriteria, RequestStatus } from '@campusconnect/shared';
+import type { JobCriteria, RequestStatus } from '@placenet/shared';
 import { requestRepository, type RequestWithRoles, type RoleInput } from '../repositories/request.repository';
 import { skillRepository } from '../repositories/skill.repository';
 import { instituteRepository } from '../repositories/institute.repository';
 import { accountRepository } from '../repositories/account.repository';
-import { recruiterRepository } from '../repositories/recruiter.repository';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { canEdit, canSubmit, requiresNote, resolveReviewTransition, statusText, type ReviewAction } from './requestWorkflow';
 import { emailService } from './email.service';
@@ -39,7 +38,7 @@ async function validateSkills(instituteId: string, roles: RoleInput[]): Promise<
   const found = new Set(skills.map((skill) => skill.id));
   const unknown = ids.filter((id) => !found.has(id));
   if (unknown.length > 0) {
-    throw badRequest('One or more selected skills are not in the selected institute’s skill catalogue.');
+    throw badRequest('Some of those skills are no longer available.');
   }
   const inactive = skills.filter((skill) => !skill.active);
   if (inactive.length > 0) {
@@ -118,9 +117,10 @@ export const requestService = {
     return created;
   },
 
-  async update(recruiterId: string, requestId: string, input: RequestInput): Promise<RequestWithRoles> {
+  /** Saves the edits. The caller re-reads the request, because submitting it is a separate step. */
+  async update(recruiterId: string, requestId: string, input: RequestInput): Promise<void> {
     const existing = await requestRepository.getForRecruiter(requestId, recruiterId);
-    if (!existing) throw notFound('Hiring request not found');
+    if (!existing) throw notFound("We couldn't find that request.");
     if (existing.instituteDeleted) {
       throw conflict('This institute no longer exists on the platform, so the request is read-only.');
     }
@@ -141,15 +141,11 @@ export const requestService = {
       roles,
       status: existing.status,
     });
-
-    const updated = await requestRepository.getForRecruiter(requestId, recruiterId);
-    if (!updated) throw notFound('Hiring request not found');
-    return updated;
   },
 
   async submit(recruiterId: string, requestId: string): Promise<RequestWithRoles> {
     const existing = await requestRepository.getForRecruiter(requestId, recruiterId);
-    if (!existing) throw notFound('Hiring request not found');
+    if (!existing) throw notFound("We couldn't find that request.");
     if (existing.instituteDeleted) {
       throw conflict('This institute no longer exists on the platform, so the request is read-only.');
     }
@@ -164,7 +160,7 @@ export const requestService = {
     await requestRepository.submit({ requestId, recruiterId, previousStatus: existing.status });
 
     const updated = await requestRepository.getForRecruiter(requestId, recruiterId);
-    if (!updated) throw notFound('Hiring request not found');
+    if (!updated) throw notFound("We couldn't find that request.");
 
     await notifyInstituteOfSubmission(updated);
     await notifyRecruiterOfSubmission(updated);
@@ -173,7 +169,7 @@ export const requestService = {
 
   async remove(recruiterId: string, requestId: string): Promise<void> {
     const existing = await requestRepository.getForRecruiter(requestId, recruiterId);
-    if (!existing) throw notFound('Hiring request not found');
+    if (!existing) throw notFound("We couldn't find that request.");
     if (existing.instituteDeleted) {
       throw conflict('This institute no longer exists on the platform, so the request is read-only.');
     }
@@ -181,7 +177,7 @@ export const requestService = {
       throw conflict('Only draft requests can be deleted');
     }
     const removed = await requestRepository.deleteDraft(requestId, recruiterId);
-    if (!removed) throw notFound('Hiring request not found');
+    if (!removed) throw notFound("We couldn't find that request.");
   },
 
   async review(
@@ -192,7 +188,7 @@ export const requestService = {
     note: string | null,
   ): Promise<RequestWithRoles> {
     const existing = await requestRepository.getForInstitute(requestId, instituteId);
-    if (!existing) throw notFound('Hiring request not found');
+    if (!existing) throw notFound("We couldn't find that request.");
     if (existing.recruiterDeleted) {
       throw conflict('This recruiter no longer exists on the platform, so the request is read-only.');
     }
@@ -220,7 +216,7 @@ export const requestService = {
     });
 
     const updated = await requestRepository.getForInstitute(requestId, instituteId);
-    if (!updated) throw notFound('Hiring request not found');
+    if (!updated) throw notFound("We couldn't find that request.");
 
     try {
       const recruiter = await accountRepository.findById('RECRUITER', updated.recruiterId);
@@ -242,35 +238,19 @@ export const requestService = {
     return updated;
   },
 
-  async listForInstitute(instituteId: string, filters: { status: RequestStatus | null; q: string }): Promise<RequestWithRoles[]> {
-    return requestRepository.listForInstitute(instituteId, filters);
-  },
-
   async listForRecruiter(recruiterId: string, status: RequestStatus | null): Promise<RequestWithRoles[]> {
     return requestRepository.listForRecruiter(recruiterId, { status });
   },
 
   async getForInstitute(requestId: string, instituteId: string): Promise<RequestWithRoles> {
     const request = await requestRepository.getForInstitute(requestId, instituteId);
-    if (!request) throw notFound('Hiring request not found');
+    if (!request) throw notFound("We couldn't find that request.");
     return request;
   },
 
   async getForRecruiter(requestId: string, recruiterId: string): Promise<RequestWithRoles> {
     const request = await requestRepository.getForRecruiter(requestId, recruiterId);
-    if (!request) throw notFound('Hiring request not found');
+    if (!request) throw notFound("We couldn't find that request.");
     return request;
-  },
-
-  /** Institutes a recruiter can address a request to. */
-  async listInstitutesForRecruiter() {
-    return instituteRepository.listActive();
-  },
-
-  /** Used by the recruiter dashboard for a quick summary. */
-  async recruiterSummary(recruiterId: string) {
-    const recruiter = await recruiterRepository.findById(recruiterId);
-    if (!recruiter) throw notFound('Recruiter not found');
-    return recruiter;
   },
 };

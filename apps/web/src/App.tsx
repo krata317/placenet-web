@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { GuestOnly, RequireRole } from '@/components/guards';
+import { GuestOnly, RequireRole, RequireScheduledAccount } from '@/components/guards';
 import { meQueryKey } from '@/hooks/useAuth';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { InstituteLayout, RecruiterLayout, StudentLayout } from '@/layouts';
@@ -17,10 +17,12 @@ import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { UnauthorizedPage } from '@/pages/UnauthorizedPage';
+import { ScheduledDeletionPage } from '@/pages/ScheduledDeletionPage';
 import { StudentDashboardPage } from '@/pages/student/StudentDashboardPage';
 import { StudentProfilePage } from '@/pages/student/StudentProfilePage';
 import { StudentNotificationsPage } from '@/pages/student/StudentNotificationsPage';
 import { InstituteDashboardPage } from '@/pages/institute/InstituteDashboardPage';
+import { InstituteOnboardingPage } from '@/pages/institute/InstituteOnboardingPage';
 import { InstituteStudentsPage } from '@/pages/institute/InstituteStudentsPage';
 import { InstituteStudentDetailPage } from '@/pages/institute/InstituteStudentDetailPage';
 import { InstituteSkillsPage } from '@/pages/institute/InstituteSkillsPage';
@@ -29,7 +31,7 @@ import { InstituteRequestDetailPage } from '@/pages/institute/InstituteRequestDe
 import { InstituteRoleCandidatesPage } from '@/pages/institute/InstituteRoleCandidatesPage';
 import { InstituteDispatchesPage } from '@/pages/institute/InstituteDispatchesPage';
 import { RecruiterDashboardPage } from '@/pages/recruiter/RecruiterDashboardPage';
-import { RecruiterCompanyPage } from '@/pages/recruiter/RecruiterCompanyPage';
+import { RecruiterProfilePage } from '@/pages/recruiter/RecruiterProfilePage';
 import { RecruiterRequestsPage } from '@/pages/recruiter/RecruiterRequestsPage';
 import { RecruiterRequestEditorPage } from '@/pages/recruiter/RecruiterRequestEditorPage';
 import { RecruiterRequestDetailPage } from '@/pages/recruiter/RecruiterRequestDetailPage';
@@ -49,8 +51,8 @@ const SessionWatcher = () => {
       queryClient.clear();
       navigate('/login?expired=1', { replace: true });
     };
-    window.addEventListener('cc:session-ended', handle);
-    return () => window.removeEventListener('cc:session-ended', handle);
+    window.addEventListener('placenet:session-ended', handle);
+    return () => window.removeEventListener('placenet:session-ended', handle);
   }, [navigate, queryClient]);
 
   return null;
@@ -60,14 +62,20 @@ export const App = () => (
   <>
     <SessionWatcher />
     <Routes>
-    <Route
-      element={
-        <PublicLayout>
-          <Outlet />
-        </PublicLayout>
-      }
-    >
-      <Route path="/" element={<LandingPage />} />
+      {/* Public marketing pages keep the site header and footer. */}
+      <Route
+        element={
+          <PublicLayout>
+            <Outlet />
+          </PublicLayout>
+        }
+      >
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/unauthorized" element={<UnauthorizedPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+
+      {/* Sign-in and registration use their own split frame, with no site chrome. */}
       <Route
         path="/login"
         element={
@@ -118,59 +126,66 @@ export const App = () => (
       />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/unauthorized" element={<UnauthorizedPage />} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Route>
 
-    <Route
-      path="/student"
-      element={
-        <RequireRole role="STUDENT">
-          <StudentLayout />
-        </RequireRole>
-      }
-    >
-      <Route index element={<StudentDashboardPage />} />
-      <Route path="profile" element={<StudentProfilePage />} />
-      <Route path="notifications" element={<StudentNotificationsPage />} />
-      <Route path="settings" element={<SettingsPage />} />
-    </Route>
+      <Route
+        path="/account-scheduled"
+        element={
+          <RequireScheduledAccount>
+            <ScheduledDeletionPage />
+          </RequireScheduledAccount>
+        }
+      />
 
-    <Route
-      path="/institute"
-      element={
-        <RequireRole role="INSTITUTE_ADMIN">
-          <InstituteLayout />
-        </RequireRole>
-      }
-    >
-      <Route index element={<InstituteDashboardPage />} />
-      <Route path="students" element={<InstituteStudentsPage />} />
-      <Route path="students/:id" element={<InstituteStudentDetailPage />} />
-      <Route path="skills" element={<InstituteSkillsPage />} />
-      <Route path="requests" element={<InstituteRequestsPage />} />
-      <Route path="requests/:id" element={<InstituteRequestDetailPage />} />
-      <Route path="roles/:roleId" element={<InstituteRoleCandidatesPage />} />
-      <Route path="dispatches" element={<InstituteDispatchesPage />} />
-      <Route path="settings" element={<SettingsPage />} />
-    </Route>
+      <Route
+        path="/student"
+        element={
+          <RequireRole role="STUDENT">
+            <StudentLayout />
+          </RequireRole>
+        }
+      >
+        <Route index element={<StudentDashboardPage />} />
+        <Route path="profile" element={<StudentProfilePage />} />
+        <Route path="notifications" element={<StudentNotificationsPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+      </Route>
 
-    <Route
-      path="/recruiter"
-      element={
-        <RequireRole role="RECRUITER">
-          <RecruiterLayout />
-        </RequireRole>
-      }
-    >
-      <Route index element={<RecruiterDashboardPage />} />
-      <Route path="company" element={<RecruiterCompanyPage />} />
-      <Route path="requests" element={<RecruiterRequestsPage />} />
-      <Route path="requests/new" element={<RecruiterRequestEditorPage />} />
-      <Route path="requests/:id" element={<RecruiterRequestDetailPage />} />
-      <Route path="requests/:id/edit" element={<RecruiterRequestEditorPage />} />
-      <Route path="settings" element={<SettingsPage />} />
-    </Route>
+      <Route
+        path="/institute"
+        element={
+          <RequireRole role="INSTITUTE_ADMIN">
+            <InstituteLayout />
+          </RequireRole>
+        }
+      >
+        <Route index element={<InstituteDashboardPage />} />
+        <Route path="onboarding" element={<InstituteOnboardingPage />} />
+        <Route path="students" element={<InstituteStudentsPage />} />
+        <Route path="students/:id" element={<InstituteStudentDetailPage />} />
+        <Route path="skills" element={<InstituteSkillsPage />} />
+        <Route path="requests" element={<InstituteRequestsPage />} />
+        <Route path="requests/:id" element={<InstituteRequestDetailPage />} />
+        <Route path="roles/:roleId" element={<InstituteRoleCandidatesPage />} />
+        <Route path="dispatches" element={<InstituteDispatchesPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+      </Route>
+
+      <Route
+        path="/recruiter"
+        element={
+          <RequireRole role="RECRUITER">
+            <RecruiterLayout />
+          </RequireRole>
+        }
+      >
+        <Route index element={<RecruiterDashboardPage />} />
+        <Route path="profile" element={<RecruiterProfilePage />} />
+        <Route path="requests" element={<RecruiterRequestsPage />} />
+        <Route path="requests/new" element={<RecruiterRequestEditorPage />} />
+        <Route path="requests/:id" element={<RecruiterRequestDetailPage />} />
+        <Route path="requests/:id/edit" element={<RecruiterRequestEditorPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+      </Route>
     </Routes>
   </>
 );

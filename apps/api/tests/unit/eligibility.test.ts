@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { emptyCriteria } from '@campusconnect/shared';
-import type { EducationRecord, ExperienceRecord, JobCriteria, ScoreType } from '@campusconnect/shared';
+import { emptyCriteria } from '@placenet/shared';
+import type { EducationRecord, ExperienceRecord, JobCriteria, ScoreType } from '@placenet/shared';
 import { buildSkillNameMap, evaluateCandidate, type EvaluationProfile } from '../../src/services/eligibility.service';
 
 const education = (overrides: Partial<EducationRecord> & Pick<EducationRecord, 'level'>): EducationRecord => ({

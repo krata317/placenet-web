@@ -63,9 +63,10 @@ export async function sendMail(message: { to: string; subject: string; html: str
     outbox.push({ ...message, sentAt, transport: 'memory' });
     if (outbox.length > OUTBOX_LIMIT) outbox.shift();
     logger.info(`[email:memory] "${message.subject}" -> ${message.to}`);
-    if (!env.isTest) {
+    if (!env.isTest && !env.isProduction) {
       // Visible during local development so the OTP flow can be completed
-      // without a mailbox. Never printed when NODE_ENV=production.
+      // without a mailbox. Never printed in production: the body contains codes
+      // and links, and a production log is not a private place.
       logger.info(`[email:memory] body:\n${message.text}`);
     }
     return;

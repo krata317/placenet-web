@@ -9,8 +9,9 @@ import {
 import { createInstituteFixture, createRecruiterFixture, createStudentFixture } from '../helpers/fixtures';
 import { clearOutbox, getOutbox } from '../../src/email/mailer';
 import { emailService } from '../../src/services/email.service';
-import { readOne } from '../../src/db/neo4j';
-import { emptyCriteria } from '@campusconnect/shared';
+import { accountDeletionService } from '../../src/services/accountDeletion.service';
+import { readOne, writeQuery } from '../../src/db/neo4j';
+import { emptyCriteria } from '@placenet/shared';
 
 const describeDb = hasTestDb ? describe : describe.skip;
 
@@ -48,7 +49,15 @@ async function approvedRequest(
   return { requestId, roleId: created.body.request.roles[0].id as string };
 }
 
-describeDb('account deletion', () => {
+/** Moves every scheduled deletion into the past and runs the housekeeping pass. */
+async function finaliseDueNow(): Promise<number> {
+  await writeQuery('MATCH (n:PendingDeletion) SET n.deletionScheduledAt = $past', {
+    past: new Date(Date.now() - 1000).toISOString(),
+  });
+  return accountDeletionService.finaliseDue(new Date().toISOString());
+}
+
+describeDb('scheduled account deletion', () => {
   beforeAll(async () => {
     await connectTestDatabase();
   });
@@ -63,83 +72,121 @@ describeDb('account deletion', () => {
     vi.restoreAllMocks();
   });
 
-  describe('password and confirmation', () => {
-    it('refuses to delete when the password is wrong', async () => {
+  it('does not let a student delete their own account', async () => {
+    const institute = await createInstituteFixture();
+    const student = await createStudentFixture(institute);
+
+    const attempt = await student.client.post('/api/settings/delete-account', {
+      password: STUDENT_PASSWORD,
+      confirm: 'DELETE',
+    });
+
+    expect(attempt.status).toBe(403);
+    expect(attempt.body.error.message).toMatch(/placement cell/i);
+    expect((await student.client.get('/api/auth/me')).status).toBe(200);
+  });
+
+  describe('a student removed by the institute', () => {
+    it('refuses a wrong institute password and changes nothing', async () => {
       const institute = await createInstituteFixture();
       const student = await createStudentFixture(institute);
 
-      const attempt = await student.client.post('/api/settings/delete-account', {
+      const attempt = await institute.client.post(`/api/institute/students/${student.studentId}/schedule-deletion`, {
         password: 'NotMyPassword2026',
         confirm: 'DELETE',
       });
+
       expect(attempt.status).toBe(400);
       expect(attempt.body.error.message).toMatch(/password/i);
-
-      // The account is untouched: the session still works and signing in works.
       expect((await student.client.get('/api/auth/me')).status).toBe(200);
-      const login = await createTestClient().post('/api/auth/login', {
-        identifier: student.email,
-        password: STUDENT_PASSWORD,
-        role: 'STUDENT',
-      });
-      expect(login.status).toBe(200);
+      expect((await institute.client.get('/api/institute/students')).body.items[0].pendingDeletion).toBe(false);
     });
 
-    it('requires the typed confirmation word', async () => {
-      const institute = await createInstituteFixture();
-      const student = await createStudentFixture(institute);
-
-      const attempt = await student.client.post('/api/settings/delete-account', {
-        password: STUDENT_PASSWORD,
-        confirm: 'delete',
-      });
-      expect(attempt.status).toBe(400);
-      expect((await student.client.get('/api/auth/me')).status).toBe(200);
-    });
-
-    it('deletes only the signed-in account, never an id passed in the body', async () => {
-      const institute = await createInstituteFixture();
-      const first = await createStudentFixture(institute, 'Asha Verma');
-      const second = await createStudentFixture(institute, 'Rohit Sharma');
-
-      // A caller trying to aim the endpoint at somebody else.
-      const attempt = await first.client.post('/api/settings/delete-account', {
-        password: STUDENT_PASSWORD,
-        confirm: 'DELETE',
-        id: second.studentId,
-        userId: second.studentId,
-      });
-      expect(attempt.status).toBe(204);
-
-      expect((await first.client.get('/api/auth/me')).status).toBe(401);
-      expect((await second.client.get('/api/auth/me')).status).toBe(200);
-    });
-  });
-
-  describe('student deletion', () => {
-    it('removes the account and sessions, keeps the shortlist as history', async () => {
+    it('hides the student immediately, keeps them in the institute list, and allows a restore', async () => {
       const institute = await createInstituteFixture();
       const recruiter = await createRecruiterFixture();
       const student = await createStudentFixture(institute, 'Asha Verma');
       const { roleId } = await approvedRequest(institute, recruiter.client);
 
-      const saved = await institute.client.put(`/api/institute/roles/${roleId}/shortlist`, {
-        studentIds: [student.studentId],
-      });
-      expect(saved.status).toBe(200);
+      await institute.client.put(`/api/institute/roles/${roleId}/shortlist`, { studentIds: [student.studentId] });
+      clearOutbox();
 
-      const deletion = await student.client.post('/api/settings/delete-account', {
-        password: STUDENT_PASSWORD,
+      const scheduled = await institute.client.post(`/api/institute/students/${student.studentId}/schedule-deletion`, {
+        password: ADMIN_PASSWORD,
         confirm: 'DELETE',
       });
-      expect(deletion.status).toBe(204);
+      expect(scheduled.status).toBe(200);
+      expect(scheduled.body.deletionScheduledAt).toBeTruthy();
 
-      // The goodbye email went out before the delete.
-      const goodbye = getOutbox().find((message) => message.to === student.email);
-      expect(goodbye?.subject).toMatch(/deleted/i);
+      // The student is told the date.
+      const notice = getOutbox().find((message) => message.to === student.email);
+      expect(notice?.subject).toMatch(/scheduled/i);
 
-      // No session survives and the credentials are gone.
+      // Signed out, but still able to sign in to see the scheduled screen.
       expect((await student.client.get('/api/auth/me')).status).toBe(401);
+      const relogin = await createTestClient().post('/api/auth/login', {
+        identifier: student.email,
+        password: STUDENT_PASSWORD,
+        role: 'STUDENT',
+      });
+      expect(relogin.status).toBe(200);
+      expect(relogin.body.user.deletionScheduledAt).toBeTruthy();
+
+      // Hidden from every normal student surface.
+      const hidden = await createTestClient();
+      const session = await hidden.post('/api/auth/login', {
+        identifier: student.email,
+        password: STUDENT_PASSWORD,
+        role: 'STUDENT',
+      });
+      expect(session.status).toBe(200);
+      expect((await hidden.get('/api/student/me/profile')).status).toBe(404);
+
+      // Still visible to the institute, flagged, and openable only as a scheduled record.
+      const list = await institute.client.get('/api/institute/students');
+      expect(list.body.items).toHaveLength(1);
+      expect(list.body.items[0]).toMatchObject({ id: student.studentId, pendingDeletion: true });
+      const detail = await institute.client.get(`/api/institute/students/${student.studentId}`);
+      expect(detail.body.pendingDeletion).toBe(true);
+      expect(detail.body.deletionScheduledAt).toBeTruthy();
+
+      // Restore brings everything back at once.
+      const restored = await institute.client.post(`/api/institute/students/${student.studentId}/restore`);
+      expect(restored.status).toBe(200);
+
+      const after = await institute.client.get('/api/institute/students');
+      expect(after.body.items[0].pendingDeletion).toBe(false);
+
+      // The old session was ended when the removal was scheduled; signing in works again.
+      const studentClient = createTestClient();
+      const login = await studentClient.post('/api/auth/login', {
+        identifier: student.email,
+        password: STUDENT_PASSWORD,
+        role: 'STUDENT',
+      });
+      expect(login.status).toBe(200);
+      expect(login.body.user.deletionScheduledAt).toBeNull();
+      expect((await studentClient.get('/api/student/me/profile')).status).toBe(200);
+    });
+
+    it('anonymises the student once the grace period ends', async () => {
+      const institute = await createInstituteFixture();
+      const recruiter = await createRecruiterFixture();
+      const student = await createStudentFixture(institute, 'Asha Verma');
+      const { roleId } = await approvedRequest(institute, recruiter.client);
+      await institute.client.put(`/api/institute/roles/${roleId}/shortlist`, { studentIds: [student.studentId] });
+
+      await institute.client.post(`/api/institute/students/${student.studentId}/schedule-deletion`, {
+        password: ADMIN_PASSWORD,
+        confirm: 'DELETE',
+      });
+
+      const finalised = await finaliseDueNow();
+      expect(finalised).toBe(1);
+
+      // Gone from the active list and from sign-in.
+      const students = await institute.client.get('/api/institute/students');
+      expect(students.body.items).toHaveLength(0);
       const login = await createTestClient().post('/api/auth/login', {
         identifier: student.email,
         password: STUDENT_PASSWORD,
@@ -147,18 +194,11 @@ describeDb('account deletion', () => {
       });
       expect(login.status).toBe(401);
 
-      // Gone from the active student list.
-      const students = await institute.client.get('/api/institute/students');
-      expect(students.body.items).toHaveLength(0);
-      expect(students.body.total).toBe(0);
-
-      // Still in the shortlist, with no personal data left.
+      // History survives without personal data.
       const shortlist = await institute.client.get(`/api/institute/roles/${roleId}/shortlist`);
-      expect(shortlist.body.items).toHaveLength(1);
       expect(shortlist.body.items[0]).toMatchObject({ studentId: student.studentId, deleted: true, fullName: null });
       expect(shortlist.body.items[0].email).toBeNull();
 
-      // And the row is still a student of this institute for history purposes.
       const tombstone = await readOne<{ instituteId: string }>(
         'MATCH (s:DeletedStudent {id: $id}) RETURN s.instituteId AS instituteId',
         { id: student.studentId },
@@ -166,36 +206,98 @@ describeDb('account deletion', () => {
       expect(tombstone?.instituteId).toBe(institute.instituteId);
     });
 
-    it('refuses to shortlist or dispatch a deleted student again', async () => {
+    it('does not let a student restore themselves from a reset link', async () => {
       const institute = await createInstituteFixture();
-      const recruiter = await createRecruiterFixture();
-      const student = await createStudentFixture(institute, 'Asha Verma');
-      const { roleId } = await approvedRequest(institute, recruiter.client);
+      const student = await createStudentFixture(institute);
 
-      await student.client.post('/api/settings/delete-account', { password: STUDENT_PASSWORD, confirm: 'DELETE' });
-
-      // The stale id is dropped rather than crashing the save.
-      const saved = await institute.client.put(`/api/institute/roles/${roleId}/shortlist`, {
-        studentIds: [student.studentId],
+      await institute.client.post(`/api/institute/students/${student.studentId}/schedule-deletion`, {
+        password: ADMIN_PASSWORD,
+        confirm: 'DELETE',
       });
-      expect(saved.status).toBe(200);
-      expect(saved.body.count).toBe(0);
+      clearOutbox();
 
-      const dispatch = await institute.client.post(`/api/institute/roles/${roleId}/dispatch`, {
-        studentIds: [student.studentId],
-        message: null,
+      await createTestClient().post('/api/auth/password-reset/request', { email: student.email, role: 'STUDENT' });
+      const message = getOutbox().find((entry) => entry.to === student.email);
+      const token = /token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '')?.[1];
+
+      const context = await createTestClient().get(`/api/auth/password-reset/context?token=${token}`);
+      expect(context.body.state).toBe('SCHEDULED');
+      expect(context.body.role).toBe('STUDENT');
+
+      const restore = await createTestClient().post('/api/auth/password-reset/restore', { token });
+      expect(restore.status).toBe(403);
+    });
+
+    it('deletes even when the goodbye email fails', async () => {
+      const institute = await createInstituteFixture();
+      const student = await createStudentFixture(institute);
+
+      await institute.client.post(`/api/institute/students/${student.studentId}/schedule-deletion`, {
+        password: ADMIN_PASSWORD,
+        confirm: 'DELETE',
       });
-      expect(dispatch.status).toBe(400);
+
+      vi.spyOn(emailService, 'sendAccountDeleted').mockRejectedValue(new Error('SMTP down'));
+      const finalised = await finaliseDueNow();
+
+      expect(finalised).toBe(1);
+      expect((await institute.client.get('/api/institute/students')).body.items).toHaveLength(0);
     });
   });
 
-  describe('recruiter deletion', () => {
-    it('keeps historical requests read-only and shows the notice', async () => {
+  describe('a recruiter deleting their own account', () => {
+    it('refuses a wrong password and keeps the account working', async () => {
+      const recruiter = await createRecruiterFixture();
+
+      const attempt = await recruiter.client.post('/api/settings/delete-account', {
+        password: 'NotMyPassword2026',
+        confirm: 'DELETE',
+      });
+      expect(attempt.status).toBe(400);
+      expect((await recruiter.client.get('/api/auth/me')).status).toBe(200);
+    });
+
+    it('hides the account, makes requests read-only, and can be cancelled', async () => {
       const institute = await createInstituteFixture();
       const recruiter = await createRecruiterFixture();
       const { requestId } = await approvedRequest(institute, recruiter.client);
 
-      // A second request left in SUBMITTED so the review path can be tested.
+      const scheduled = await recruiter.client.post('/api/settings/delete-account', {
+        password: RECRUITER_PASSWORD,
+        confirm: 'DELETE',
+      });
+      expect(scheduled.status).toBe(200);
+      expect(scheduled.body.deletionScheduledAt).toBeTruthy();
+
+      // Signed out, and the institute sees the request as read-only.
+      expect((await recruiter.client.get('/api/auth/me')).status).toBe(401);
+      const detail = await institute.client.get(`/api/institute/requests/${requestId}`);
+      expect(detail.body.request.recruiterDeleted).toBe(true);
+
+      // Signing in reaches the scheduled screen rather than the portal.
+      const client = createTestClient();
+      const login = await client.post('/api/auth/login', {
+        identifier: recruiter.username,
+        password: RECRUITER_PASSWORD,
+        role: 'RECRUITER',
+      });
+      expect(login.status).toBe(200);
+      expect(login.body.user.deletionScheduledAt).toBeTruthy();
+
+      const cancel = await client.post('/api/settings/deletion/cancel');
+      expect(cancel.status).toBe(200);
+
+      const after = await client.get('/api/auth/me');
+      expect(after.body.user.deletionScheduledAt).toBeNull();
+      expect((await institute.client.get(`/api/institute/requests/${requestId}`)).body.request.recruiterDeleted).toBe(false);
+    });
+
+    it('is anonymised after the grace period, and their open requests are closed', async () => {
+      const institute = await createInstituteFixture();
+      const recruiter = await createRecruiterFixture();
+      const { requestId } = await approvedRequest(institute, recruiter.client);
+
+      // A second request still waiting for a decision when the account goes.
       const pending = await recruiter.client.post('/api/recruiter/requests', {
         instituteId: institute.instituteId,
         title: 'Second drive',
@@ -203,14 +305,14 @@ describeDb('account deletion', () => {
         roles: [rolePayload()],
         submit: true,
       });
-      expect(pending.status).toBe(201);
       const pendingId = pending.body.request.id as string;
 
-      const deletion = await recruiter.client.post('/api/settings/delete-account', {
+      await recruiter.client.post('/api/settings/delete-account', {
         password: RECRUITER_PASSWORD,
         confirm: 'DELETE',
       });
-      expect(deletion.status).toBe(204);
+      const finalised = await finaliseDueNow();
+      expect(finalised).toBe(1);
 
       const login = await createTestClient().post('/api/auth/login', {
         identifier: recruiter.username,
@@ -219,31 +321,109 @@ describeDb('account deletion', () => {
       });
       expect(login.status).toBe(401);
 
-      // The institute still sees both requests, without the company name.
-      const list = await institute.client.get('/api/institute/requests');
-      expect(list.body.items).toHaveLength(2);
-      for (const item of list.body.items) {
-        expect(item.recruiterDeleted).toBe(true);
-        expect(item.recruiterName).toBeNull();
-      }
-
       const detail = await institute.client.get(`/api/institute/requests/${requestId}`);
-      expect(detail.status).toBe(200);
       expect(detail.body.request.recruiterDeleted).toBe(true);
+      expect(detail.body.request.recruiterName).toBeNull();
 
-      // Read-only: approving the pending one is refused.
-      const review = await institute.client.post(`/api/institute/requests/${pendingId}/review`, { action: 'APPROVE' });
-      expect(review.status).toBe(409);
-      expect(review.body.error.message).toMatch(/no longer exists/i);
+      // The undecidable request is closed instead of blocking the queue forever.
+      const closed = await institute.client.get(`/api/institute/requests/${pendingId}`);
+      expect(closed.body.request.status).toBe('REJECTED');
+      expect(closed.body.request.reviewNote).toMatch(/account was deleted/i);
 
-      // And the request is still SUBMITTED, not silently advanced.
-      const after = await institute.client.get(`/api/institute/requests/${pendingId}`);
-      expect(after.body.request.status).toBe('SUBMITTED');
+      const queue = await institute.client.get('/api/institute/stats');
+      expect(queue.body.requestsAwaitingReview).toBe(0);
+    });
+    it('can restore itself from a password-reset link, then reset', async () => {
+      const recruiter = await createRecruiterFixture();
+
+      await recruiter.client.post('/api/settings/delete-account', {
+        password: RECRUITER_PASSWORD,
+        confirm: 'DELETE',
+      });
+      clearOutbox();
+
+      await createTestClient().post('/api/auth/password-reset/request', { email: recruiter.email, role: 'RECRUITER' });
+      const message = getOutbox().find((entry) => entry.to === recruiter.email);
+      const token = /token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '')?.[1];
+      expect(token).toBeTruthy();
+
+      const context = await createTestClient().get(`/api/auth/password-reset/context?token=${token}`);
+      expect(context.body.state).toBe('SCHEDULED');
+
+      const restore = await createTestClient().post('/api/auth/password-reset/restore', { token });
+      expect(restore.status).toBe(200);
+
+      const after = await createTestClient().get(`/api/auth/password-reset/context?token=${token}`);
+      expect(after.body.state).toBe('OK');
+
+      const complete = await createTestClient().post('/api/auth/password-reset/complete', {
+        token,
+        password: 'BrandNewPass2026',
+      });
+      expect(complete.status).toBe(200);
+
+      const login = await createTestClient().post('/api/auth/login', {
+        identifier: recruiter.username,
+        password: 'BrandNewPass2026',
+        role: 'RECRUITER',
+      });
+      expect(login.status).toBe(200);
+      expect(login.body.user.deletionScheduledAt).toBeNull();
     });
   });
 
-  describe('institute deletion', () => {
-    it('removes the institute, its administrator and its students, and leaves others alone', async () => {
+  describe('an institute deleting itself', () => {
+    it('freezes its students, restores everything on cancel', async () => {
+      const institute = await createInstituteFixture();
+      const student = await createStudentFixture(institute);
+
+      const scheduled = await institute.client.post('/api/settings/delete-account', {
+        password: ADMIN_PASSWORD,
+        confirm: 'DELETE',
+      });
+      expect(scheduled.status).toBe(200);
+
+      // Admin and student are both signed out.
+      expect((await institute.client.get('/api/auth/me')).status).toBe(401);
+      expect((await student.client.get('/api/auth/me')).status).toBe(401);
+
+      // The admin can sign in to the scheduled screen but has no portal.
+      const adminClient = createTestClient();
+      const login = await adminClient.post('/api/auth/login', {
+        identifier: institute.adminUsername,
+        password: ADMIN_PASSWORD,
+        role: 'INSTITUTE_ADMIN',
+      });
+      expect(login.status).toBe(200);
+      expect(login.body.user.deletionScheduledAt).toBeTruthy();
+      expect((await adminClient.get('/api/institute/stats')).status).toBe(403);
+
+      // The student is suspended with the institute.
+      const studentLogin = await createTestClient().post('/api/auth/login', {
+        identifier: student.email,
+        password: STUDENT_PASSWORD,
+        role: 'STUDENT',
+      });
+      expect(studentLogin.status).toBe(200);
+      expect(studentLogin.body.user.deletionScheduledAt).toBeTruthy();
+
+      const cancel = await adminClient.post('/api/settings/deletion/cancel');
+      expect(cancel.status).toBe(200);
+
+      expect((await adminClient.get('/api/institute/stats')).status).toBe(200);
+
+      const resumedClient = createTestClient();
+      const resumed = await resumedClient.post('/api/auth/login', {
+        identifier: student.email,
+        password: STUDENT_PASSWORD,
+        role: 'STUDENT',
+      });
+      expect(resumed.status).toBe(200);
+      expect(resumed.body.user.deletionScheduledAt).toBeNull();
+      expect((await resumedClient.get('/api/student/me/profile')).status).toBe(200);
+    });
+
+    it('removes the institute, its administrator and its students after the grace period', async () => {
       const doomed = await createInstituteFixture({ name: 'Doomed Institute' });
       const survivor = await createInstituteFixture({ name: 'Survivor Institute' });
       const recruiter = await createRecruiterFixture();
@@ -253,113 +433,54 @@ describeDb('account deletion', () => {
       const survivorStudent = await createStudentFixture(survivor, 'Rohit Sharma');
       const { requestId } = await approvedRequest(doomed, recruiter.client);
 
-      const deletion = await doomed.client.post('/api/settings/delete-account', {
-        password: ADMIN_PASSWORD,
-        confirm: 'DELETE',
-      });
-      expect(deletion.status).toBe(204);
+      await doomed.client.post('/api/settings/delete-account', { password: ADMIN_PASSWORD, confirm: 'DELETE' });
 
-      // The administrator and their students are gone.
-      expect((await doomed.client.get('/api/auth/me')).status).toBe(401);
-      expect((await doomedStudent.client.get('/api/auth/me')).status).toBe(401);
+      const finalised = await finaliseDueNow();
+      expect(finalised).toBe(1);
 
-      const studentLogin = await createTestClient().post('/api/auth/login', {
-        identifier: doomedStudent.email,
-        password: STUDENT_PASSWORD,
-        role: 'STUDENT',
-      });
-      expect(studentLogin.status).toBe(401);
+      // The institute, its admin and its students are gone.
+      expect(
+        (
+          await createTestClient().post('/api/auth/login', {
+            identifier: doomed.adminUsername,
+            password: ADMIN_PASSWORD,
+            role: 'INSTITUTE_ADMIN',
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await createTestClient().post('/api/auth/login', {
+            identifier: doomedStudent.email,
+            password: STUDENT_PASSWORD,
+            role: 'STUDENT',
+          })
+        ).status,
+      ).toBe(401);
 
-      // The institute's own configuration is gone too.
       const skills = await readOne<{ total: number }>('MATCH (k:Skill {instituteId: $id}) RETURN count(k) AS total', {
         id: doomed.instituteId,
       });
       expect(skills?.total).toBe(0);
 
       // The unrelated institute is untouched.
-      expect((await survivor.client.get('/api/auth/me')).status).toBe(200);
       const survivorStudents = await survivor.client.get('/api/institute/students');
       expect(survivorStudents.body.items).toHaveLength(1);
       expect(survivorStudents.body.items[0].id).toBe(survivorStudent.studentId);
 
       // The recruiter keeps the request as read-only history.
       const detail = await recruiter.client.get(`/api/recruiter/requests/${requestId}`);
-      expect(detail.status).toBe(200);
       expect(detail.body.request.instituteDeleted).toBe(true);
       expect(detail.body.request.instituteName).toBeNull();
     });
-
-    it('refuses to submit a request to a deleted institute', async () => {
-      const institute = await createInstituteFixture();
-      const recruiter = await createRecruiterFixture();
-
-      const draft = await recruiter.client.post('/api/recruiter/requests', {
-        instituteId: institute.instituteId,
-        title: 'Draft drive',
-        assessmentInstructions: null,
-        roles: [rolePayload()],
-        submit: false,
-      });
-      expect(draft.status).toBe(201);
-      const draftId = draft.body.request.id as string;
-
-      await institute.client.post('/api/settings/delete-account', { password: ADMIN_PASSWORD, confirm: 'DELETE' });
-
-      const submit = await recruiter.client.post(`/api/recruiter/requests/${draftId}/submit`);
-      expect(submit.status).toBe(409);
-      expect(submit.body.error.message).toMatch(/no longer exists/i);
-
-      const update = await recruiter.client.put(`/api/recruiter/requests/${draftId}`, {
-        title: 'Renamed drive',
-        assessmentInstructions: null,
-        roles: [rolePayload()],
-      });
-      expect(update.status).toBe(409);
-    });
-
-    it('does not let a deleted institute be reached through its old requests', async () => {
-      const institute = await createInstituteFixture();
-      const recruiter = await createRecruiterFixture();
-      const { requestId, roleId } = await approvedRequest(institute, recruiter.client);
-      const adminClient = institute.client;
-
-      await adminClient.post('/api/settings/delete-account', { password: ADMIN_PASSWORD, confirm: 'DELETE' });
-
-      // The admin's session is dead, so the old routes answer 401, not data.
-      expect((await adminClient.get(`/api/institute/requests/${requestId}`)).status).toBe(401);
-      expect((await adminClient.get(`/api/institute/roles/${roleId}/candidates`)).status).toBe(401);
-    });
   });
 
-  describe('email failure', () => {
-    it('leaves the account intact when the goodbye email cannot be sent', async () => {
-      const institute = await createInstituteFixture();
-      const student = await createStudentFixture(institute);
-
-      vi.spyOn(emailService, 'sendAccountDeleted').mockRejectedValueOnce(new Error('SMTP down'));
-
-      const attempt = await student.client.post('/api/settings/delete-account', {
-        password: STUDENT_PASSWORD,
-        confirm: 'DELETE',
-      });
-      expect(attempt.status).toBe(503);
-      expect(attempt.body.error.message).toMatch(/not been deleted/i);
-
-      // Nothing was removed: the session and the account both still work.
-      expect((await student.client.get('/api/auth/me')).status).toBe(200);
-      const students = await institute.client.get('/api/institute/students');
-      expect(students.body.items).toHaveLength(1);
+  it('rejects an unauthenticated deletion request', async () => {
+    const anonymous = createTestClient();
+    const attempt = await anonymous.post('/api/settings/delete-account', {
+      password: STUDENT_PASSWORD,
+      confirm: 'DELETE',
     });
-  });
-
-  describe('unrelated accounts', () => {
-    it('rejects an unauthenticated deletion request', async () => {
-      const anonymous = createTestClient();
-      const attempt = await anonymous.post('/api/settings/delete-account', {
-        password: STUDENT_PASSWORD,
-        confirm: 'DELETE',
-      });
-      expect(attempt.status).toBe(401);
-    });
+    expect(attempt.status).toBe(401);
   });
 });

@@ -1,18 +1,20 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AuthUser, InstituteSummary } from '@campusconnect/shared';
-import { studentRegisterSchema } from '@campusconnect/shared';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { z } from 'zod';
+import type { InstituteSummary, OnboardingSubmitResult } from '@placenet/shared';
+import { studentOnboardingSchema } from '@placenet/shared';
 import { Alert, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select } from '@/components/ui/form';
+import { Field, Input, PasswordInput, Select } from '@/components/ui/form';
 import { AuthShell } from '@/components/shared/AuthShell';
 import { api, errorMessage } from '@/lib/api';
 import { applyFieldErrors, resolver } from '@/lib/form';
-import { dashboardPathFor, meQueryKey } from '@/hooks/useAuth';
 
 type StudentRegisterForm = {
   fullName: string;
+  rollNumber: string;
   email: string;
   password: string;
   confirmPassword: string;
@@ -20,9 +22,19 @@ type StudentRegisterForm = {
   studentCode: string;
 };
 
+/**
+ * The server never sees `confirmPassword`; it exists only so the browser can
+ * catch a typo before the request is filed.
+ */
+const registrationFormSchema = studentOnboardingSchema
+  .extend({ confirmPassword: z.string().min(1, 'Confirm your password') })
+  .refine((values) => values.password === values.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'The passwords do not match',
+  });
+
 export const StudentRegisterPage = () => {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const [sent, setSent] = useState<{ result: OnboardingSubmitResult; instituteName: string; email: string } | null>(null);
 
   const institutes = useQuery({
     queryKey: ['institutes', 'public'],
@@ -36,30 +48,33 @@ export const StudentRegisterPage = () => {
     formState: { errors },
     setError,
   } = useForm<StudentRegisterForm>({
-    resolver: resolver<StudentRegisterForm>(studentRegisterSchema),
-    defaultValues: { fullName: '', email: '', password: '', confirmPassword: '', instituteId: '', studentCode: '' },
+    resolver: resolver<StudentRegisterForm>(registrationFormSchema),
+    defaultValues: {
+      fullName: '',
+      rollNumber: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+      instituteId: '',
+      studentCode: '',
+    },
   });
 
   const mutation = useMutation({
     mutationFn: (values: StudentRegisterForm) => {
-      const parsed = studentRegisterSchema.parse({
+      const parsed = studentOnboardingSchema.parse({
         fullName: values.fullName,
+        rollNumber: values.rollNumber,
         email: values.email,
         password: values.password,
         instituteId: values.instituteId,
         studentCode: values.studentCode,
       });
-      return api.post<{ user: AuthUser }>('/auth/register/student', {
-        fullName: parsed.fullName,
-        email: parsed.email,
-        password: parsed.password,
-        instituteId: parsed.instituteId,
-        studentCode: parsed.studentCode,
-      });
+      return api.post<OnboardingSubmitResult>('/auth/onboarding', parsed);
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(meQueryKey, data.user);
-      navigate(dashboardPathFor(data.user.role), { replace: true });
+    onSuccess: (result, values) => {
+      const institute = (institutes.data ?? []).find((item) => item.id === values.instituteId);
+      setSent({ result, instituteName: institute?.name ?? 'your institute', email: values.email });
     },
     onError: (error) => {
       applyFieldErrors(error, setError);
@@ -69,30 +84,60 @@ export const StudentRegisterPage = () => {
   const onSubmit = (values: StudentRegisterForm) => mutation.mutate(values);
   const list = institutes.data ?? [];
 
+  if (sent) {
+    return (
+      <AuthShell
+        title="Request sent"
+        subtitle={`${sent.instituteName} · ${sent.email}`}
+        footer={
+          <p>
+            Already approved?{' '}
+            <Link to="/login" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+              Sign in
+            </Link>
+          </p>
+        }
+      >
+        <div className="space-y-4">
+          <Alert tone="success" title="Your placement team has it">
+            They'll review your request and email you as soon as there is a decision.
+          </Alert>
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            You can close this page. Once you're approved, sign in with this email address and the password you just
+            chose.
+          </p>
+          <p className="text-[12px] leading-relaxed text-muted-foreground">
+            If nobody reviews it within 14 days, the request closes on its own and you can apply again.
+          </p>
+        </div>
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell
       title="Create your student account"
-      subtitle="Ask your placement cell for the institute student code — you need it to register."
+      subtitle="Your placement team reviews each request before the account opens."
       footer={
         <p>
           Already have an account?{' '}
-          <Link to="/login" className="font-medium text-primary hover:underline">
+          <Link to="/login" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
             Sign in
           </Link>
         </p>
       }
     >
-      <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+      <form className="space-y-5" onSubmit={handleSubmit(onSubmit)} noValidate>
         {mutation.isError ? <Alert tone="error">{errorMessage(mutation.error)}</Alert> : null}
 
         <Field label="Institute" htmlFor="instituteId" error={errors.instituteId?.message} required>
           {institutes.isLoading ? (
-            <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-card px-3 text-sm text-muted-foreground">
+            <div className="flex h-10 items-center gap-2 rounded-lg border border-input bg-card px-3.5 text-sm text-muted-foreground">
               <Spinner /> Loading institutes
             </div>
           ) : list.length === 0 ? (
-            <Alert tone="warning" title="No institute is registered yet">
-              Your placement cell has to register the institute first.
+            <Alert tone="warning" title="No institute has joined yet">
+              Ask your placement cell to register your institute first.
             </Alert>
           ) : (
             <Select id="instituteId" defaultValue="" required {...register('instituteId')}>
@@ -109,35 +154,59 @@ export const StudentRegisterPage = () => {
         </Field>
 
         <Field
-          label="Institute student code"
+          label="Institute code"
           htmlFor="studentCode"
           error={errors.studentCode?.message}
-          hint="32 characters, shared by your placement cell. Rotating it later does not affect your account."
+          hint="Ask your placement cell if you don't have it."
           required
         >
-          <Input id="studentCode" autoComplete="off" spellCheck={false} className="font-mono" {...register('studentCode')} />
+          <Input
+            id="studentCode"
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono tracking-wide"
+            {...register('studentCode')}
+          />
         </Field>
 
-        <Field label="Full name" htmlFor="fullName" error={errors.fullName?.message} required>
-          <Input id="fullName" autoComplete="name" {...register('fullName')} />
-        </Field>
-
-        <Field label="Email address" htmlFor="email" error={errors.email?.message} required>
-          <Input id="email" type="email" autoComplete="email" {...register('email')} />
-        </Field>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Password" htmlFor="password" error={errors.password?.message} required>
-            <Input id="password" type="password" autoComplete="new-password" {...register('password')} />
+        <div className="space-y-5 border-t border-border/70 pt-5">
+          <Field label="Full name" htmlFor="fullName" error={errors.fullName?.message} required>
+            <Input id="fullName" autoComplete="name" {...register('fullName')} />
           </Field>
-          <Field label="Confirm password" htmlFor="confirmPassword" error={errors.confirmPassword?.message} required>
-            <Input id="confirmPassword" type="password" autoComplete="new-password" {...register('confirmPassword')} />
+
+          <Field
+            label="Registration number"
+            htmlFor="rollNumber"
+            error={errors.rollNumber?.message}
+            hint="The roll number your institute uses for you."
+            required
+          >
+            <Input
+              id="rollNumber"
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono tracking-wide"
+              {...register('rollNumber')}
+            />
+          </Field>
+
+          <Field label="Email address" htmlFor="email" error={errors.email?.message} required>
+            <Input id="email" type="email" autoComplete="email" {...register('email')} />
           </Field>
         </div>
 
-        <Button type="submit" className="w-full" disabled={mutation.isPending}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Password" htmlFor="password" error={errors.password?.message} required>
+            <PasswordInput id="password" autoComplete="new-password" {...register('password')} />
+          </Field>
+          <Field label="Confirm password" htmlFor="confirmPassword" error={errors.confirmPassword?.message} required>
+            <PasswordInput id="confirmPassword" autoComplete="new-password" {...register('confirmPassword')} />
+          </Field>
+        </div>
+
+        <Button type="submit" size="lg" className="w-full" disabled={mutation.isPending}>
           {mutation.isPending ? <Spinner /> : null}
-          Create account
+          Send request
         </Button>
       </form>
     </AuthShell>

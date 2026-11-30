@@ -3,12 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Plus } from 'lucide-react';
-import type { HiringRequest, InstituteSummary } from '@campusconnect/shared';
+import type { HiringRequest, InstituteSummary } from '@placenet/shared';
 import { Alert, ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/feedback';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/form';
 import { RoleFields } from '@/components/recruiter/RoleFields';
+import { useInstituteSkillCatalogue } from '@/hooks/useStudent';
 import { api, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { emptyRequest, emptyRole, requestToValues, valuesToPayload, type RequestFormValues } from './requestForm';
@@ -34,15 +35,7 @@ export const RecruiterRequestEditorPage = () => {
   });
 
   // The skill catalogue belongs to the institute the request is addressed to.
-  const skills = useQuery({
-    queryKey: ['institutes', instituteId, 'skills'],
-    queryFn: () =>
-      api
-        .get<{ items: { id: string; name: string }[] }>(`/institutes/${instituteId}/skills`)
-        .then((response) => response.items.map((skill) => ({ ...skill, active: true }))),
-    enabled: instituteId.length > 0,
-    staleTime: 60_000,
-  });
+  const skills = useInstituteSkillCatalogue(instituteId || undefined);
 
   const {
     register,
@@ -76,17 +69,14 @@ export const RecruiterRequestEditorPage = () => {
     },
   });
 
-  if (isEdit && existing.isLoading) return <LoadingState label="Loading hiring request" />;
+  if (isEdit && existing.isLoading) return <LoadingState label="Loading request" />;
   if (isEdit && existing.isError) return <ErrorState message={errorMessage(existing.error)} onRetry={() => existing.refetch()} />;
 
   if (isEdit && existing.data && existing.data.status !== 'DRAFT' && existing.data.status !== 'CHANGES_REQUESTED') {
     return (
       <div className="space-y-4">
-        <PageHeader title="Request locked" />
-        <Alert tone="warning">
-          This request is {existing.data.status.toLowerCase().replace('_', ' ')} and can no longer be edited. Only drafts and
-          requests returned for changes are editable.
-        </Alert>
+        <PageHeader title="This request can't be edited" />
+        <Alert tone="warning">Only drafts and requests sent back for changes can be edited.</Alert>
         <Link to={`/recruiter/requests/${id}`} className={cn(buttonVariants({ variant: 'outline' }))}>
           Back to request
         </Link>
@@ -98,20 +88,22 @@ export const RecruiterRequestEditorPage = () => {
   const canEdit = Boolean(instituteId);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      <Link
+        to="/recruiter/requests"
+        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        All requests
+      </Link>
+
       <PageHeader
-        title={isEdit ? 'Edit hiring request' : 'New hiring request'}
-        description="One request can contain several roles. Each role carries its own eligibility criteria and its own shortlist."
-        actions={
-          <Link to="/recruiter/requests" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back
-          </Link>
-        }
+        title={isEdit ? 'Edit request' : 'New request'}
+        description="Add the roles you're hiring for. Each one gets its own criteria and shortlist."
       />
 
       {existing.data?.status === 'CHANGES_REQUESTED' && existing.data.reviewNote ? (
-        <Alert tone="warning" title="The placement cell asked for changes">
+        <Alert tone="warning" title="The placement team asked for changes">
           {existing.data.reviewNote}
         </Alert>
       ) : null}
@@ -119,28 +111,24 @@ export const RecruiterRequestEditorPage = () => {
       <form className="space-y-4" noValidate onSubmit={(event) => event.preventDefault()}>
         <Card>
           <CardHeader>
-            <CardTitle>Recipient and details</CardTitle>
+            <CardTitle>Details</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-5">
             <Field
               label="Institute"
               htmlFor="instituteId"
-              hint={
-                isEdit
-                  ? 'A request cannot be moved to another institute after it is created.'
-                  : 'The request is delivered only to this institute.'
-              }
+              hint={isEdit ? 'Set when the request was created.' : 'This request goes to one institute.'}
               required
             >
               {isEdit ? (
                 <Input id="instituteId" value={existing.data?.instituteName ?? ''} readOnly disabled />
               ) : institutes.isLoading ? (
-                <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-card px-3 text-sm text-muted-foreground">
+                <div className="flex h-10 items-center gap-2 rounded-lg border border-input bg-card px-3.5 text-sm text-muted-foreground">
                   <Spinner /> Loading institutes
                 </div>
               ) : instituteList.length === 0 ? (
-                <Alert tone="warning" title="No institute is registered yet">
-                  An institute has to register before it can receive hiring requests.
+                <Alert tone="warning" title="No institute has joined yet">
+                  An institute needs to register before it can receive requests.
                 </Alert>
               ) : (
                 <Select
@@ -162,17 +150,22 @@ export const RecruiterRequestEditorPage = () => {
               )}
             </Field>
 
-            <Field label="Request title" htmlFor="title" error={errors.title?.message} hint="Internal name, e.g. “Graduate hiring drive — August”" required>
-              <Input id="title" {...register('title', { required: 'Request title is required' })} />
+            <Field label="Request title" htmlFor="title" error={errors.title?.message} hint="For your own reference." required>
+              <Input id="title" placeholder="Graduate hiring drive — August" {...register('title', { required: 'Give this request a title' })} />
             </Field>
 
             <Field
-              label="Assessment or next-step instructions"
+              label="Assessment or next steps"
               htmlFor="assessmentInstructions"
               error={errors.assessmentInstructions?.message}
-              hint="Included in every notification sent to shortlisted students"
+              hint="Shared with shortlisted students."
             >
-              <Textarea id="assessmentInstructions" rows={3} {...register('assessmentInstructions')} />
+              <Textarea
+                id="assessmentInstructions"
+                rows={3}
+                placeholder="Test format, interview rounds, documents to carry…"
+                {...register('assessmentInstructions')}
+              />
             </Field>
           </CardContent>
         </Card>
@@ -188,14 +181,15 @@ export const RecruiterRequestEditorPage = () => {
               setValue={setValue}
               skills={skills.data ?? []}
               canRemove={fields.length > 1}
+              instituteSelected={canEdit}
               onRemove={() => remove(index)}
             />
           ))}
         </div>
 
-        {!canEdit ? (
-          <Alert tone="info">Choose the institute first — the role criteria use that institute’s skill catalogue.</Alert>
-        ) : null}
+        {!canEdit ? <Alert tone="info">Choose an institute to continue.</Alert> : null}
+
+        {save.isError ? <Alert tone="error">{errorMessage(save.error)}</Alert> : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="outline" onClick={() => append(emptyRole())} disabled={!canEdit}>
@@ -220,8 +214,6 @@ export const RecruiterRequestEditorPage = () => {
             </Button>
           </div>
         </div>
-
-        {save.isError ? <Alert tone="error">{errorMessage(save.error)}</Alert> : null}
       </form>
     </div>
   );

@@ -1,6 +1,6 @@
-import { readOne, readQuery, withTransaction } from '../db/neo4j';
+import { readOne, withTransaction } from '../db/neo4j';
 import { newId, nowIso } from '../lib/ids';
-import type { RecruiterProfile } from '@campusconnect/shared';
+import type { RecruiterProfile } from '@placenet/shared';
 
 interface RecruiterNode {
   id: string;
@@ -39,27 +39,12 @@ export const recruiterRepository = {
     return row ? toProfile(row.recruiter) : null;
   },
 
-  async findByEmail(email: string): Promise<(RecruiterProfile & { username: string }) | null> {
-    const row = await readOne<{ recruiter: RecruiterNode }>(`MATCH (r:Recruiter {email: $email}) RETURN ${PROJECTION}`, { email });
-    return row ? { ...toProfile(row.recruiter), username: row.recruiter.username } : null;
-  },
-
   async findByCompanyKey(companyNameKey: string): Promise<RecruiterProfile | null> {
     const row = await readOne<{ recruiter: RecruiterNode }>(
       `MATCH (r:Recruiter {companyNameKey: $key}) RETURN ${PROJECTION}`,
       { key: companyNameKey },
     );
     return row ? toProfile(row.recruiter) : null;
-  },
-
-  async listAll(): Promise<RecruiterProfile[]> {
-    const rows = await readQuery<{ recruiter: RecruiterNode }>(`MATCH (r:Recruiter) RETURN ${PROJECTION} ORDER BY toLower(r.companyName) ASC`);
-    return rows.map((row) => toProfile(row.recruiter));
-  },
-
-  async count(): Promise<number> {
-    const row = await readOne<{ total: number }>('MATCH (r:Recruiter) RETURN count(r) AS total');
-    return row?.total ?? 0;
   },
 
   /**

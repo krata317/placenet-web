@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import type { Role } from '@campusconnect/shared';
+import type { Role } from '@placenet/shared';
 import { authService } from '../services/auth.service';
 import { forbidden, unauthorized } from '../lib/errors';
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Search } from 'lucide-react';
-import type { SkillSummary } from '@campusconnect/shared';
+import { Pencil, Plus, Search, Wrench } from 'lucide-react';
+import type { SkillRecord } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { Alert, EmptyState, ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/feedback';
 import { Badge } from '@/components/ui/badge';
@@ -12,29 +12,23 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { TD, TH, TBody, THead, TR, Table, TableWrap } from '@/components/ui/table';
 import { formatDate } from '@/lib/utils';
 
-interface AdminSkill extends SkillSummary {
-  usageCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export const InstituteSkillsPage = () => {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [newName, setNewName] = useState('');
-  const [editing, setEditing] = useState<AdminSkill | null>(null);
+  const [editing, setEditing] = useState<SkillRecord | null>(null);
   const [editName, setEditName] = useState('');
 
   const skills = useQuery({
     queryKey: ['institute', 'skills', query],
-    queryFn: () => api.get<{ items: AdminSkill[] }>(`/institute/skills?q=${encodeURIComponent(query)}`).then((response) => response.items),
+    queryFn: () => api.get<{ items: SkillRecord[] }>(`/institute/skills?q=${encodeURIComponent(query)}`).then((response) => response.items),
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['institute', 'skills'] });
 
   const create = useMutation({
-    mutationFn: (name: string) => api.post<{ skill: AdminSkill }>('/institute/skills', { name }),
+    mutationFn: (name: string) => api.post<{ skill: SkillRecord }>('/institute/skills', { name }),
     onSuccess: () => {
       setNewName('');
       refresh();
@@ -44,7 +38,7 @@ export const InstituteSkillsPage = () => {
 
   const update = useMutation({
     mutationFn: (input: { id: string; name?: string; active?: boolean }) =>
-      api.patch<{ skill: AdminSkill }>(`/institute/skills/${input.id}`, { name: input.name, active: input.active }),
+      api.patch<{ skill: SkillRecord }>(`/institute/skills/${input.id}`, { name: input.name, active: input.active }),
     onSuccess: () => {
       refresh();
       queryClient.invalidateQueries({ queryKey: ['skills'] });
@@ -57,16 +51,16 @@ export const InstituteSkillsPage = () => {
   const items = skills.data ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="Skill catalogue"
-        description="Students and recruiters can only choose skills from this list. Deactivating a skill hides it from new selections but keeps existing profile and role links intact."
+        description="The list students choose from and recruiters search against. Keep it close to what you actually teach."
       />
 
       <Card>
         <CardContent className="space-y-3">
           <form
-            className="flex flex-col gap-2 sm:flex-row sm:items-end"
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
             onSubmit={(event) => {
               event.preventDefault();
               if (newName.trim().length >= 2) create.mutate(newName.trim());
@@ -87,7 +81,7 @@ export const InstituteSkillsPage = () => {
             </Button>
           </form>
           {create.isError ? <Alert tone="error">{errorMessage(create.error)}</Alert> : null}
-          {create.isSuccess ? <Alert tone="success">Skill added to the catalogue.</Alert> : null}
+          {create.isSuccess ? <Alert tone="success">Skill added.</Alert> : null}
         </CardContent>
       </Card>
 
@@ -99,8 +93,8 @@ export const InstituteSkillsPage = () => {
         }}
       >
         <div className="relative w-full sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search skills" className="pl-8" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search skills" className="pl-9" />
         </div>
         <Button type="submit" variant="outline">
           Search
@@ -112,18 +106,11 @@ export const InstituteSkillsPage = () => {
       {skills.isLoading ? (
         <LoadingState label="Loading skills" />
       ) : items.length === 0 ? (
-        <Card>
-          <CardContent>
-            <EmptyState
-              title={query ? 'No skills match that search' : 'The catalogue is empty'}
-              description={
-                query
-                  ? 'Try a different term.'
-                  : 'Add the skills your institute teaches. Students cannot type their own skill names, which keeps eligibility matching reliable.'
-              }
-            />
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={<Wrench className="h-5 w-5" />}
+          title={query ? 'No skills match that search' : 'No skills yet'}
+          description={query ? 'Try a different term.' : 'Add the first skill your students can choose from.'}
+        />
       ) : (
         <TableWrap>
           <Table>
@@ -131,8 +118,8 @@ export const InstituteSkillsPage = () => {
               <TR>
                 <TH>Skill</TH>
                 <TH>Status</TH>
-                <TH>Used by</TH>
-                <TH>Created</TH>
+                <TH>In use</TH>
+                <TH>Added</TH>
                 <TH />
               </TR>
             </THead>
@@ -141,9 +128,9 @@ export const InstituteSkillsPage = () => {
                 <TR key={skill.id}>
                   <TD className="font-medium text-foreground">{skill.name}</TD>
                   <TD>
-                    <Badge variant={skill.active ? 'success' : 'outline'}>{skill.active ? 'Active' : 'Inactive'}</Badge>
+                    <Badge variant={skill.active ? 'success' : 'outline'}>{skill.active ? 'Active' : 'Hidden'}</Badge>
                   </TD>
-                  <TD className="text-muted-foreground">{skill.usageCount} link(s)</TD>
+                  <TD className="tabular-nums text-muted-foreground">{skill.usageCount}</TD>
                   <TD className="text-muted-foreground">{formatDate(skill.createdAt)}</TD>
                   <TD>
                     <div className="flex justify-end gap-1">
@@ -164,7 +151,7 @@ export const InstituteSkillsPage = () => {
                         disabled={update.isPending}
                         onClick={() => update.mutate({ id: skill.id, active: !skill.active })}
                       >
-                        {skill.active ? 'Deactivate' : 'Activate'}
+                        {skill.active ? 'Hide' : 'Restore'}
                       </Button>
                     </div>
                   </TD>
@@ -176,10 +163,7 @@ export const InstituteSkillsPage = () => {
       )}
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => (open ? undefined : setEditing(null))}>
-        <DialogContent
-          title="Rename skill"
-          description="Renaming updates the label everywhere. Existing student and role links are preserved."
-        >
+        <DialogContent title="Rename skill" description="The new name appears everywhere this skill is used.">
           <form
             className="space-y-4"
             onSubmit={(event) => {

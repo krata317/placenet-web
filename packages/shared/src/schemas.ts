@@ -124,6 +124,9 @@ export const normalizeCompanyName = (value: string): string => value.trim().repl
 
 export const companyNameKey = (value: string): string => normalizeCompanyName(value).toLowerCase();
 
+/** Roll numbers are compared without case or spacing, so "CS/21/004" and "cs21 004" collide. */
+export const rollNumberKey = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, '');
+
 export const companyNameSchema = z
   .string({ required_error: 'Company name is required' })
   .trim()
@@ -192,17 +195,34 @@ export const passwordResetCompleteSchema = z.object({
 // Student registration
 // ---------------------------------------------------------------------------
 
-export const studentRegisterSchema = z.object({
+export const rollNumberSchema = z
+  .string({ required_error: 'Institute registration number is required' })
+  .trim()
+  .min(1, 'Institute registration number is required')
+  .max(40, 'Institute registration number must be at most 40 characters')
+  .regex(/^[A-Za-z0-9][A-Za-z0-9/_.-]*$/, 'Use letters, numbers, dots, slashes, underscores or hyphens');
+
+export const studentOnboardingSchema = z.object({
   fullName: nameSchema,
+  rollNumber: rollNumberSchema,
   email: emailSchema,
   password: passwordSchema,
-  dateOfBirth: optionalText('Date of birth', 10),
   instituteId: z.string().trim().min(1, 'Select your institute'),
   studentCode: z
     .string({ required_error: 'Institute student code is required' })
     .trim()
     .min(1, 'Institute student code is required')
     .max(64, 'Institute student code is too long'),
+});
+
+/** An institute's decision on one onboarding request. */
+export const onboardingDecisionSchema = z.object({
+  action: z.enum(['APPROVE', 'REJECT'], {
+    errorMap: () => ({ message: 'Choose approve or reject' }),
+  }),
+  note: optionalText('Note', 500),
+  /** Rejecting does not block the address unless this is set. */
+  block: z.boolean().optional().default(false),
 });
 
 export const profileUpdateSchema = z.object({
@@ -232,6 +252,12 @@ export const deleteAccountSchema = z.object({
     errorMap: () => ({ message: 'Type DELETE in capitals to confirm' }),
   }),
 });
+
+/** The institute removes a student: same proof as deleting your own account. */
+export const removeStudentSchema = deleteAccountSchema;
+
+/** Correcting a registration number, before or after approval. */
+export const rollNumberUpdateSchema = z.object({ rollNumber: rollNumberSchema });
 
 export const instituteProfileSchema = z.object({
   website: optionalHttpUrlSchema,

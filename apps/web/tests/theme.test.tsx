@@ -35,18 +35,18 @@ describe('theme toggle', () => {
     await user.click(screen.getByRole('button', { name: /switch to dark theme/i }));
 
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(localStorage.getItem('cc-theme')).toBe('dark');
+    expect(localStorage.getItem('placenet-theme')).toBe('dark');
     expect(screen.getByRole('button', { name: /switch to light theme/i })).toBeInTheDocument();
   });
 
   it('honours a stored preference on load', () => {
-    localStorage.setItem('cc-theme', 'dark');
+    localStorage.setItem('placenet-theme', 'dark');
     renderToggle();
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
   it('switches back to light mode', async () => {
-    localStorage.setItem('cc-theme', 'dark');
+    localStorage.setItem('placenet-theme', 'dark');
     document.documentElement.classList.add('dark');
     const user = userEvent.setup();
     renderToggle();
@@ -54,6 +54,6 @@ describe('theme toggle', () => {
     await user.click(screen.getByRole('button', { name: /switch to light theme/i }));
 
     expect(document.documentElement.classList.contains('dark')).toBe(false);
-    expect(localStorage.getItem('cc-theme')).toBe('light');
+    expect(localStorage.getItem('placenet-theme')).toBe('light');
   });
 });

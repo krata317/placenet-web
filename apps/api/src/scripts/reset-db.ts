@@ -2,7 +2,7 @@ import { closeDriver, getNeo4jConfig, openSession, verifyConnectivity } from '..
 import { initializeSchema } from '../db/schema';
 
 /**
- * Destructive reset of the Campus Connect graph.
+ * Destructive reset of the Placenet graph.
  *
  * It refuses to run unless the operator repeats the exact database name from
  * the configuration, so it can never be pointed at a database by accident:

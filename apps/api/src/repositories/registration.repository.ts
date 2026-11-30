@@ -1,6 +1,6 @@
-import { readOne, readQuery, writeQuery } from '../db/neo4j';
+import { readOne, writeQuery } from '../db/neo4j';
 import { newId, nowIso } from '../lib/ids';
-import type { RegistrationType } from '@campusconnect/shared';
+import type { RegistrationType } from '@placenet/shared';
 
 export type PendingStatus = 'AWAITING_OTP' | 'LINK_SENT' | 'COMPLETED';
 
@@ -170,17 +170,16 @@ export const registrationRepository = {
     await writeQuery('MATCH (p:PendingRegistration {id: $id}) DELETE p', { id });
   },
 
-  /** Housekeeping: drop records that can no longer be used. */
+  /**
+   * Housekeeping: drops registrations that were abandoned before the link was
+   * used. Completed registrations delete themselves, so only stale rows remain.
+   */
   async deleteStale(before: string): Promise<number> {
-    const rows = await readQuery<{ total: number }>(
-      'MATCH (p:PendingRegistration) WHERE p.updatedAt < $before RETURN count(p) AS total',
+    const rows = await writeQuery<{ removed: number }>(
+      'MATCH (p:PendingRegistration) WHERE p.updatedAt < $before DETACH DELETE p RETURN count(*) AS removed',
       { before },
     );
-    const total = rows[0]?.total ?? 0;
-    if (total > 0) {
-      await writeQuery('MATCH (p:PendingRegistration) WHERE p.updatedAt < $before DELETE p', { before });
-    }
-    return total;
+    return rows[0]?.removed ?? 0;
   },
 };
 

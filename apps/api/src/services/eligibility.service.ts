@@ -5,7 +5,7 @@ import type {
   ExperienceRecord,
   JobCriteria,
   ScoreType,
-} from '@campusconnect/shared';
+} from '@placenet/shared';
 import { formatMonths, totalExperienceMonths } from '../lib/dates';
 
 export interface EvaluationProfile {
@@ -23,7 +23,7 @@ const findEducation = (education: EducationRecord[], level: EducationRecord['lev
 
 const normalize = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase();
 
-export const formatScore = (type: ScoreType | null, value: number | null, scale: number | null): string => {
+const formatScore = (type: ScoreType | null, value: number | null, scale: number | null): string => {
   if (value === null) return 'Not provided';
   if (type === 'CGPA') return scale ? `${value} / ${scale} CGPA` : `${value} CGPA`;
   if (type === 'PERCENTAGE') return `${value}%`;
@@ -123,7 +123,7 @@ export function evaluateCandidate(
           'Undergraduate score',
           requirement,
           formatScore(undergrad.scoreType, undergrad.scoreValue, undergrad.scoreScale),
-          `The employer asks for a ${undergradRequiredType === 'CGPA' ? 'CGPA' : 'percentage'} but your profile records a ${
+          `The recruiter asks for a ${undergradRequiredType === 'CGPA' ? 'CGPA' : 'percentage'} but your profile records a ${
             undergrad.scoreType === 'CGPA' ? 'CGPA' : 'percentage'
           }. The portal does not convert between score types, so this cannot be verified.`,
         ),
@@ -135,7 +135,7 @@ export function evaluateCandidate(
           'Undergraduate score',
           requirement,
           formatScore(undergrad.scoreType, undergrad.scoreValue, undergrad.scoreScale),
-          `Your CGPA is recorded on a ${undergrad.scoreScale ?? 'unknown'}-point scale and the employer asks for a ${
+          `Your CGPA is recorded on a ${undergrad.scoreScale ?? 'unknown'}-point scale and the recruiter asks for a ${
             criteria.undergradScoreScale ?? 'unknown'
           }-point scale. CGPA scales are not converted automatically.`,
         ),

@@ -1,4 +1,4 @@
-import type { HiringRequest, JobCriteria } from '@campusconnect/shared';
+import type { HiringRequest, JobCriteria } from '@placenet/shared';
 
 export interface RoleFormValues {
   title: string;

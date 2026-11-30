@@ -10,7 +10,7 @@ async function main(): Promise<void> {
   try {
     await verifyConnectivity();
   } catch (error) {
-    console.error('\nConnection failed. Is the Campus Connect database running in Neo4j Desktop, or is the AuraDB instance awake?');
+    console.error('\nConnection failed. Is the Placenet database running in Neo4j Desktop, or is the AuraDB instance awake?');
     console.error(`Details: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
     return;

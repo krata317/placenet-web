@@ -5,24 +5,15 @@ export default {
   theme: {
     extend: {
       colors: {
-        navy: {
-          50: '#f2f6fb',
-          100: '#e3ecf6',
-          200: '#c6d9ea',
-          300: '#9dbdd9',
-          400: '#6d9ac4',
-          500: '#4a7cad',
-          600: '#39638f',
-          700: '#2f5074',
-          800: '#223c58',
-          900: '#152741',
-          950: '#0b1729',
-        },
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
+        sidebar: {
+          DEFAULT: 'hsl(var(--sidebar))',
+          border: 'hsl(var(--sidebar-border))',
+        },
         primary: {
           DEFAULT: 'hsl(var(--primary))',
           foreground: 'hsl(var(--primary-foreground))',
@@ -56,25 +47,36 @@ export default {
           foreground: 'hsl(var(--warning-foreground))',
         },
       },
-      borderRadius: {
-        lg: '0.625rem',
-        md: '0.5rem',
-        sm: '0.375rem',
-      },
       fontFamily: {
-        sans: ['"Inter var"', 'Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        sans: ['Inter Variable', 'Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        display: ['Instrument Serif', 'Georgia', 'serif'],
+      },
+      fontSize: {
+        '2xs': ['0.6875rem', { lineHeight: '1rem' }],
+      },
+      borderRadius: {
+        xl: '1rem',
+        '2xl': '1.25rem',
       },
       boxShadow: {
-        card: '0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06)',
+        xs: '0 1px 2px 0 hsl(var(--shadow-color) / 0.05)',
+        soft: '0 1px 2px hsl(var(--shadow-color) / 0.04), 0 12px 32px -24px hsl(var(--shadow-color) / 0.30)',
+        lift: '0 2px 4px hsl(var(--shadow-color) / 0.05), 0 24px 48px -28px hsl(var(--shadow-color) / 0.38)',
+        'inner-top': 'inset 0 1px 0 0 hsl(0 0% 100% / 0.12)',
       },
       keyframes: {
         'fade-in': {
           from: { opacity: '0' },
           to: { opacity: '1' },
         },
+        'scale-in': {
+          from: { opacity: '0', transform: 'scale(0.97)' },
+          to: { opacity: '1', transform: 'scale(1)' },
+        },
       },
       animation: {
-        'fade-in': 'fade-in 150ms ease-out',
+        'fade-in': 'fade-in 200ms ease-out both',
+        'scale-in': 'scale-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both',
       },
     },
   },

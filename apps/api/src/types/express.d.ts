@@ -1,4 +1,4 @@
-import type { AuthUser, Role } from '@campusconnect/shared';
+import type { AuthUser, Role } from '@placenet/shared';
 
 declare global {
   namespace Express {

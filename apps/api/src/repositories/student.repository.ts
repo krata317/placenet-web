@@ -1,10 +1,18 @@
 import { readOne, readQuery, writeQuery } from '../db/neo4j';
+import { invalidateEvaluation } from '../lib/evaluationCache';
 import { newId, nowIso } from '../lib/ids';
-import type { EducationLevel, EducationRecord, ExperienceRecord, StudentProfile } from '@campusconnect/shared';
+import type {
+  EducationLevel,
+  EducationRecord,
+  ExperienceRecord,
+  StudentProfile,
+  StudentShortlistHistoryItem,
+} from '@placenet/shared';
 
 interface StudentNode {
   id: string;
   fullName: string;
+  rollNumber: string;
   email: string;
   dateOfBirth: string | null;
   gender: StudentProfile['gender'];
@@ -46,7 +54,7 @@ CALL {
   OPTIONAL MATCH (s)-[:HAS_SKILL]->(k:Skill)
   RETURN collect(k { .id, .name, .active }) AS skills
 }
-RETURN s { .id, .fullName, .email, .dateOfBirth, .gender, .phone, .city, .state,
+RETURN s { .id, .fullName, .rollNumber, .email, .dateOfBirth, .gender, .phone, .city, .state,
            .linkedin, .github, .portfolio, .activeBacklogs, .emailNotifications,
            .createdAt, .updatedAt } AS student,
        education, experiences, skills`;
@@ -54,6 +62,7 @@ RETURN s { .id, .fullName, .email, .dateOfBirth, .gender, .phone, .city, .state,
 const toProfile = (row: ProfileRow): StudentProfile => ({
   id: row.student.id,
   fullName: row.student.fullName,
+  rollNumber: row.student.rollNumber,
   email: row.student.email,
   dateOfBirth: row.student.dateOfBirth ?? null,
   gender: row.student.gender ?? null,
@@ -82,12 +91,15 @@ export interface StudentListRow {
   student: {
     id: string;
     fullName: string;
+    rollNumber: string;
     email: string;
     city: string | null;
     state: string | null;
     activeBacklogs: number | null;
     createdAt: string;
+    deletionScheduledAt: string | null;
   };
+  pendingDeletion: boolean;
   undergrad: {
     degree: string | null;
     branch: string | null;
@@ -102,6 +114,7 @@ export interface StudentListRow {
 export interface EvaluationStudentRow {
   id: string;
   fullName: string;
+  rollNumber: string;
   email: string;
   activeBacklogs: number | null;
   emailNotifications: boolean;
@@ -125,7 +138,8 @@ CALL {
   OPTIONAL MATCH (s)-[:HAS_SKILL]->(k:Skill)
   RETURN collect(k { .id, .name }) AS skills
 }
-RETURN s.id AS id, s.fullName AS fullName, s.email AS email, s.activeBacklogs AS activeBacklogs,
+RETURN s.id AS id, s.fullName AS fullName, s.rollNumber AS rollNumber, s.email AS email,
+       s.activeBacklogs AS activeBacklogs,
        s.emailNotifications AS emailNotifications, education, experiences, skills`;
 
 const cleanEducation = (rows: EducationRecord[] | null): EducationRecord[] => (rows ?? []).filter((item) => item && item.level);
@@ -135,6 +149,7 @@ const cleanSkills = (rows: { id: string; name: string }[] | null) => (rows ?? []
 const mapEvaluation = (row: EvaluationStudentRow): EvaluationStudentRow => ({
   id: row.id,
   fullName: row.fullName,
+  rollNumber: row.rollNumber,
   email: row.email,
   activeBacklogs: row.activeBacklogs ?? null,
   emailNotifications: row.emailNotifications !== false,
@@ -149,46 +164,8 @@ export const studentRepository = {
     return row ? toProfile(row) : null;
   },
 
-  async findByEmail(email: string): Promise<{ id: string; instituteId: string; fullName: string } | null> {
-    return readOne<{ id: string; instituteId: string; fullName: string }>(
-      'MATCH (s:Student {email: $email}) RETURN s.id AS id, s.instituteId AS instituteId, s.fullName AS fullName',
-      { email },
-    );
-  },
-
-  /** Creates a student inside one institute and links it to that institute. */
-  async create(input: {
-    fullName: string;
-    email: string;
-    passwordHash: string;
-    dateOfBirth: string | null;
-    instituteId: string;
-  }): Promise<string | null> {
-    const id = newId('stu');
-    const now = nowIso();
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (i:Institute {id: $instituteId, active: true})
-       CREATE (s:Student {
-         id: $id, fullName: $fullName, email: $email, passwordHash: $passwordHash,
-         dateOfBirth: $dateOfBirth, instituteId: $instituteId, emailNotifications: true,
-         createdAt: $now, updatedAt: $now
-       })
-       CREATE (s)-[:BELONGS_TO]->(i)
-       RETURN s.id AS id`,
-      {
-        id,
-        fullName: input.fullName,
-        email: input.email,
-        passwordHash: input.passwordHash,
-        dateOfBirth: input.dateOfBirth,
-        instituteId: input.instituteId,
-        now,
-      },
-    );
-    return rows[0]?.id ?? null;
-  },
-
   async updateProfile(studentId: string, instituteId: string, props: Record<string, unknown>): Promise<void> {
+    invalidateEvaluation(instituteId);
     await writeQuery('MATCH (s:Student {id: $id, instituteId: $instituteId}) SET s += $props, s.updatedAt = $now', {
       id: studentId,
       instituteId,
@@ -197,7 +174,25 @@ export const studentRepository = {
     });
   },
 
+  /** Corrects a registration number. Scheduled students are edited through restore first. */
+  async updateRollNumber(
+    studentId: string,
+    instituteId: string,
+    rollNumber: string,
+    rollNumberKey: string,
+  ): Promise<boolean> {
+    invalidateEvaluation(instituteId);
+    const rows = await writeQuery<{ id: string }>(
+      `MATCH (s:Student {id: $id, instituteId: $instituteId})
+       SET s.rollNumber = $rollNumber, s.rollNumberKey = $rollNumberKey, s.updatedAt = $now
+       RETURN s.id AS id`,
+      { id: studentId, instituteId, rollNumber, rollNumberKey, now: nowIso() },
+    );
+    return rows.length > 0;
+  },
+
   async upsertEducation(studentId: string, instituteId: string, level: EducationLevel, props: Record<string, unknown>): Promise<void> {
+    invalidateEvaluation(instituteId);
     const now = nowIso();
     await writeQuery(
       `MATCH (s:Student {id: $studentId, instituteId: $instituteId})
@@ -209,6 +204,7 @@ export const studentRepository = {
   },
 
   async deleteEducation(studentId: string, instituteId: string, level: EducationLevel): Promise<boolean> {
+    invalidateEvaluation(instituteId);
     const rows = await writeQuery<{ removed: number }>(
       `MATCH (s:Student {id: $studentId, instituteId: $instituteId})-[:HAS_EDUCATION]->(e:Education {level: $level})
        WITH e, count(e) AS removed
@@ -220,6 +216,7 @@ export const studentRepository = {
   },
 
   async addExperience(studentId: string, instituteId: string, props: Record<string, unknown>): Promise<string> {
+    invalidateEvaluation(instituteId);
     const id = newId('exp');
     await writeQuery(
       `MATCH (s:Student {id: $studentId, instituteId: $instituteId})
@@ -236,6 +233,7 @@ export const studentRepository = {
     experienceId: string,
     props: Record<string, unknown>,
   ): Promise<boolean> {
+    invalidateEvaluation(instituteId);
     const rows = await writeQuery<{ id: string }>(
       `MATCH (s:Student {id: $studentId, instituteId: $instituteId})-[:HAS_EXPERIENCE]->(x:Experience {id: $experienceId})
        SET x += $props, x.updatedAt = $now
@@ -246,6 +244,7 @@ export const studentRepository = {
   },
 
   async deleteExperience(studentId: string, instituteId: string, experienceId: string): Promise<boolean> {
+    invalidateEvaluation(instituteId);
     const rows = await writeQuery<{ removed: number }>(
       `MATCH (s:Student {id: $studentId, instituteId: $instituteId})-[:HAS_EXPERIENCE]->(x:Experience {id: $experienceId})
        WITH x, count(x) AS removed
@@ -261,6 +260,7 @@ export const studentRepository = {
    * crafted payload from linking a student to another institute's catalogue.
    */
   async setSkills(studentId: string, instituteId: string, skillIds: string[]): Promise<number> {
+    invalidateEvaluation(instituteId);
     const rows = await writeQuery<{ linked: number }>(
       `MATCH (s:Student {id: $studentId, instituteId: $instituteId})
        OPTIONAL MATCH (s)-[r:HAS_SKILL]->(:Skill)
@@ -275,12 +275,35 @@ export const studentRepository = {
     return Number(rows[0]?.linked ?? 0);
   },
 
-  async count(instituteId: string, filters: { q: string }): Promise<number> {
+  async count(instituteId: string, filters: { q: string; includePending?: boolean }): Promise<number> {
     const row = await readOne<{ total: number }>(
-      `MATCH (s:Student {instituteId: $instituteId})
-       WHERE ($q = '' OR toLower(s.fullName) CONTAINS $q OR toLower(s.email) CONTAINS $q)
+      `CALL {
+         MATCH (s:Student {instituteId: $instituteId}) RETURN s
+         ${
+           filters.includePending
+             ? "UNION MATCH (s:PendingDeletion {instituteId: $instituteId, deletionKind: 'STUDENT'}) RETURN s"
+             : ''
+         }
+       }
+       WITH s
+       WHERE ($q = '' OR toLower(s.fullName) CONTAINS $q OR toLower(s.email) CONTAINS $q
+              OR toLower(s.rollNumber) CONTAINS $q)
        RETURN count(s) AS total`,
       { instituteId, q: filters.q },
+    );
+    return row?.total ?? 0;
+  },
+
+  /**
+   * The institute's student list. Students scheduled for deletion stay in it —
+   * the institute has to be able to find and restore them — and are flagged.
+   * Every other screen in the product sees only the `:Student` label.
+   */
+  /** Students the institute has scheduled for removal. */
+  async countLeaving(instituteId: string): Promise<number> {
+    const row = await readOne<{ total: number }>(
+      "MATCH (s:PendingDeletion {instituteId: $instituteId, deletionKind: 'STUDENT'}) RETURN count(s) AS total",
+      { instituteId },
     );
     return row?.total ?? 0;
   },
@@ -288,8 +311,14 @@ export const studentRepository = {
   async list(instituteId: string, filters: StudentListFilters): Promise<StudentListRow[]> {
     const skip = (filters.page - 1) * filters.pageSize;
     return readQuery<StudentListRow>(
-      `MATCH (s:Student {instituteId: $instituteId})
-       WHERE ($q = '' OR toLower(s.fullName) CONTAINS $q OR toLower(s.email) CONTAINS $q)
+      `CALL {
+         MATCH (s:Student {instituteId: $instituteId}) RETURN s
+         UNION
+         MATCH (s:PendingDeletion {instituteId: $instituteId, deletionKind: 'STUDENT'}) RETURN s
+       }
+       WITH s
+       WHERE ($q = '' OR toLower(s.fullName) CONTAINS $q OR toLower(s.email) CONTAINS $q
+              OR toLower(s.rollNumber) CONTAINS $q)
        CALL {
          WITH s
          OPTIONAL MATCH (s)-[:HAS_EDUCATION]->(e:Education {level: 'UNDERGRAD'})
@@ -300,13 +329,49 @@ export const studentRepository = {
          OPTIONAL MATCH (s)-[:HAS_SKILL]->(k:Skill)
          RETURN count(k) AS skillCount
        }
-       RETURN s { .id, .fullName, .email, .city, .state, .activeBacklogs, .createdAt } AS student,
+       RETURN s { .id, .fullName, .rollNumber, .email, .city, .state, .activeBacklogs, .createdAt,
+                  .deletionScheduledAt } AS student,
+              (s:PendingDeletion) AS pendingDeletion,
               e { .degree, .branch, .passingYear, .scoreType, .scoreValue, .scoreScale } AS undergrad,
               skillCount
-       ORDER BY s.fullName ASC
+       ORDER BY toLower(coalesce(s.rollNumberKey, '')) ASC, s.fullName ASC
        SKIP toInteger($skip) LIMIT toInteger($limit)`,
       { instituteId, q: filters.q, skip, limit: filters.pageSize },
     );
+  },
+
+  /** A student the institute has scheduled for deletion, with identity only. */
+  async getPendingStudent(
+    instituteId: string,
+    studentId: string,
+  ): Promise<{
+    id: string;
+    fullName: string;
+    rollNumber: string;
+    email: string;
+    createdAt: string;
+    deletionScheduledAt: string | null;
+    deletionRequestedByName: string | null;
+    deletionRequestedAt: string | null;
+  } | null> {
+    const row = await readOne<{
+      id: string;
+      fullName: string;
+      rollNumber: string;
+      email: string;
+      createdAt: string;
+      deletionScheduledAt: string | null;
+      deletionRequestedByName: string | null;
+      deletionRequestedAt: string | null;
+    }>(
+      `MATCH (s:PendingDeletion {id: $studentId, instituteId: $instituteId, deletionKind: 'STUDENT'})
+       OPTIONAL MATCH (admin:InstituteAdmin {id: s.deletionRequestedBy})
+       RETURN s.id AS id, s.fullName AS fullName, s.rollNumber AS rollNumber, s.email AS email,
+              s.createdAt AS createdAt, s.deletionScheduledAt AS deletionScheduledAt,
+              admin.fullName AS deletionRequestedByName, s.deletionRequestedAt AS deletionRequestedAt`,
+      { studentId, instituteId },
+    );
+    return row ?? null;
   },
 
   async listForEvaluation(instituteId: string, limit = 2000): Promise<EvaluationStudentRow[]> {
@@ -320,27 +385,8 @@ export const studentRepository = {
     return rows.map(mapEvaluation);
   },
 
-  async getForEvaluation(studentId: string, instituteId: string): Promise<EvaluationStudentRow | null> {
-    const row = await readOne<EvaluationStudentRow>(
-      `MATCH (s:Student {id: $studentId, instituteId: $instituteId})
-       ${EVALUATION_PROJECTION}`,
-      { studentId, instituteId },
-    );
-    return row ? mapEvaluation(row) : null;
-  },
-
-  async shortlistHistory(studentId: string, instituteId: string) {
-    return readQuery<{
-      roleId: string;
-      roleTitle: string;
-      requestId: string;
-      requestTitle: string;
-      recruiterName: string | null;
-      status: string;
-      shortlistedAt: string | null;
-      dispatchedAt: string | null;
-      notificationReadAt: string | null;
-    }>(
+  async shortlistHistory(studentId: string, instituteId: string): Promise<StudentShortlistHistoryItem[]> {
+    return readQuery<StudentShortlistHistoryItem>(
       `MATCH (s:Student {id: $studentId, instituteId: $instituteId})-[r:SHORTLISTED_FOR]->(j:JobRole)<-[:CONTAINS_ROLE]-(h:HiringRequest)<-[:SUBMITTED]-(rec)
        OPTIONAL MATCH (s)-[:RECEIVED]->(n:Notification)-[:ABOUT_ROLE]->(j)
        RETURN j.id AS roleId, j.title AS roleTitle, h.id AS requestId, h.title AS requestTitle,

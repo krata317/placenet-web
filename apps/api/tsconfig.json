@@ -4,7 +4,7 @@
     "lib": ["ES2022"],
     "types": ["node"],
     "paths": {
-      "@campusconnect/shared": ["../../packages/shared/src/index.ts"]
+      "@placenet/shared": ["../../packages/shared/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts", "tsup.config.ts"]

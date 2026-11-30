@@ -1,5 +1,5 @@
-import type { RegistrationLinkInfo, RegistrationStartResult } from '@campusconnect/shared';
-import { companyNameKey } from '@campusconnect/shared';
+import type { RegistrationLinkInfo, RegistrationStartResult } from '@placenet/shared';
+import { companyNameKey } from '@placenet/shared';
 import { env } from '../config/env';
 import { badRequest, conflict, emailUnavailable, gone, notFound, tooManyRequests } from '../lib/errors';
 import { logger } from '../lib/logger';
@@ -39,7 +39,7 @@ function assertEmailTransport(): void {
   }
 }
 
-async function issueLink(pending: PendingRegistration, purpose: string, displayName: string): Promise<void> {
+async function issueLink(pending: PendingRegistration, displayName: string): Promise<void> {
   const token = generateToken();
   const tokenHash = hashToken(token);
   const expiresAt = msFromNow(env.registrationTokenTtlMs);
@@ -48,7 +48,7 @@ async function issueLink(pending: PendingRegistration, purpose: string, displayN
   if (!updated) throw notFound('This registration is no longer available');
 
   const link = `${env.appBaseUrl}/register/${pending.type === 'INSTITUTE' ? 'institute' : 'recruiter'}/complete?token=${token}`;
-  await emailService.sendRegistrationLink(pending.email, purpose, displayName, link);
+  await emailService.sendRegistrationLink(pending.email, displayName, link);
 }
 
 export const registrationService = {
@@ -68,7 +68,7 @@ export const registrationService = {
     const existing = await instituteRepository.findByAisheCode(institution.aisheCode);
     if (existing) {
       throw conflict(
-        `${institution.name} is already registered on Campus Connect. Sign in as the institute administrator, or use “Forgot password”.`,
+        `${institution.name} is already registered on Placenet. Sign in as the institute administrator, or use “Forgot password”.`,
       );
     }
 
@@ -189,7 +189,7 @@ export const registrationService = {
 
     const displayName =
       pending.type === 'INSTITUTE' ? (pending.instituteName ?? 'your institute') : (pending.companyName ?? 'your company');
-    await issueLink(pending, pending.type === 'INSTITUTE' ? 'institute registration' : 'recruiter registration', displayName);
+    await issueLink(pending, displayName);
 
     return { ok: true };
   },

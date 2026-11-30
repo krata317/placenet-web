@@ -1,8 +1,8 @@
 import { instituteRepository } from '../../src/repositories/institute.repository';
 import { recruiterRepository } from '../../src/repositories/recruiter.repository';
-import { generateStudentCode, hashStudentCode } from '../../src/lib/tokens';
+import { generateStudentCode } from '../../src/lib/tokens';
 import { hashPassword } from '../../src/lib/password';
-import { companyNameKey } from '@campusconnect/shared';
+import { companyNameKey } from '@placenet/shared';
 import { createTestClient, uniqueEmail, uniqueCompany, ADMIN_PASSWORD, RECRUITER_PASSWORD, STUDENT_PASSWORD, type TestClient } from './client';
 
 let codeCounter = 0;
@@ -46,8 +46,9 @@ export async function createInstituteFixture(options: { name?: string } = {}): P
 
   if (!created) throw new Error('Could not create the institute fixture');
 
-  // Re-key the hash now that the institute id exists (same as the real flow).
-  await instituteRepository.setStudentCode(created.instituteId, hashStudentCode(created.instituteId, studentCode));
+  // Re-key now that the institute id exists (same as the real flow). The
+  // repository hashes and encrypts the plaintext itself.
+  await instituteRepository.setStudentCode(created.instituteId, studentCode);
 
   const client = createTestClient();
   const login = await client.post('/api/auth/login', {
@@ -106,22 +107,59 @@ export async function createRecruiterFixture(options: { companyName?: string } =
 export interface StudentFixture {
   studentId: string;
   email: string;
+  rollNumber: string;
   client: TestClient;
 }
 
-/** Registers a student through the real HTTP flow using the institute code. */
-export async function createStudentFixture(institute: InstituteFixture, fullName = 'Asha Verma'): Promise<StudentFixture> {
+let rollCounter = 0;
+export const uniqueRoll = (): string => `R${Date.now().toString(36).toUpperCase()}${String(++rollCounter).padStart(3, '0')}`;
+
+/** Files a join request through the real HTTP flow. No account exists yet. */
+export async function submitOnboarding(
+  institute: InstituteFixture,
+  options: { email?: string; fullName?: string; rollNumber?: string; password?: string } = {},
+) {
+  const email = options.email ?? uniqueEmail('student');
+  const rollNumber = options.rollNumber ?? uniqueRoll();
   const client = createTestClient();
-  const email = uniqueEmail('student');
-  const response = await client.post('/api/auth/register/student', {
-    fullName,
+  const response = await client.post('/api/auth/onboarding', {
+    fullName: options.fullName ?? 'Asha Verma',
+    rollNumber,
     email,
-    password: STUDENT_PASSWORD,
+    password: options.password ?? STUDENT_PASSWORD,
     instituteId: institute.instituteId,
     studentCode: institute.studentCode,
   });
-  if (response.status !== 201) {
-    throw new Error(`Student registration failed: ${JSON.stringify(response.body)}`);
+  return { response, email, rollNumber, client };
+}
+
+/** The institute approves a request, which creates the account. */
+export async function approveOnboarding(institute: InstituteFixture, requestId: string) {
+  return institute.client.post(`/api/institute/onboarding/${requestId}/decision`, { action: 'APPROVE' });
+}
+
+/**
+ * A student who has been approved and is signed in. This is the path every other
+ * test needs, so it hides the two-step onboarding.
+ */
+export async function createStudentFixture(institute: InstituteFixture, fullName = 'Asha Verma'): Promise<StudentFixture> {
+  const submitted = await submitOnboarding(institute, { fullName });
+  if (submitted.response.status !== 202) {
+    throw new Error(`Onboarding request failed: ${JSON.stringify(submitted.response.body)}`);
   }
-  return { studentId: response.body.user.id, email, client };
+  const approved = await approveOnboarding(institute, submitted.response.body.requestId);
+  if (approved.status !== 200) {
+    throw new Error(`Onboarding approval failed: ${JSON.stringify(approved.body)}`);
+  }
+
+  const client = createTestClient();
+  const login = await client.post('/api/auth/login', {
+    identifier: submitted.email,
+    password: STUDENT_PASSWORD,
+    role: 'STUDENT',
+  });
+  if (login.status !== 200) {
+    throw new Error(`Student login failed: ${JSON.stringify(login.body)}`);
+  }
+  return { studentId: login.body.user.id, email: submitted.email, rollNumber: submitted.rollNumber, client };
 }

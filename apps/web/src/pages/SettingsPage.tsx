@@ -1,28 +1,19 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, KeyRound, ShieldAlert, Trash2 } from 'lucide-react';
-import type { AuthUser } from '@campusconnect/shared';
+import { ArrowRight, Building2, Eye, KeyRound, ShieldAlert, Trash2 } from 'lucide-react';
+import type { BannedEmail, InstituteSettings, StudentCodeResult, StudentCodeReveal } from '@placenet/shared';
 import { Alert, LoadingState, PageHeader, Spinner } from '@/components/ui/feedback';
+import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Field, Input } from '@/components/ui/form';
+import { Field, Input, PasswordInput } from '@/components/ui/form';
 import { api, errorMessage } from '@/lib/api';
 import { meQueryKey, useCurrentUser } from '@/hooks/useAuth';
-
-interface InstituteSettings {
-  id: string;
-  aisheCode: string;
-  name: string;
-  state: string;
-  district: string;
-  website: string | null;
-  contactEmail: string | null;
-  contactPhone: string | null;
-  studentCodeUpdatedAt: string | null;
-}
 
 const roleLabel = (role: string): string => {
   if (role === 'STUDENT') return 'Student';
@@ -30,43 +21,65 @@ const roleLabel = (role: string): string => {
   return 'Institute administrator';
 };
 
-/** What actually disappears, per account type. Shown before the password prompt. */
+/** What happens, per account type. Shown before the password prompt. */
 const deletionConsequences = (role: string): string[] => {
-  if (role === 'STUDENT') {
-    return [
-      'Your account, profile, education, experience and skills are deleted immediately.',
-      'Your name disappears from your institute’s student list.',
-      'Notifications you received are deleted.',
-      'Shortlists you were part of stay in your institute’s history, but they show “This student no longer exists on the platform.” instead of your details.',
-      'You are signed out everywhere and cannot sign in again.',
-    ];
-  }
   if (role === 'RECRUITER') {
     return [
-      'Your account, company profile and contact details are deleted immediately.',
-      'Hiring requests you already sent stay visible to the institutes you sent them to, but they become read-only and show “This recruiter no longer exists on the platform.”',
-      'Institutes can no longer approve, shortlist or dispatch those requests.',
-      'You are signed out everywhere and cannot sign in again.',
+      'You are signed out everywhere, and your account and company profile are hidden immediately.',
+      'Your hiring requests stay visible to the institutes you sent them to, but become read-only.',
+      'Nothing is deleted for 14 days. Sign in before then and choose “Keep my account” to restore everything.',
+      'After 14 days, your profile and personal data are deleted permanently.',
     ];
   }
   return [
-    'Your institute account and administrator login are deleted immediately.',
-    'Every student account belonging to this institute is deleted as well, along with their profiles and notifications.',
-    'Recruiters keep the hiring requests they sent you as read-only history, shown as “This institute no longer exists on the platform.”',
-    'Your skill catalogue is deleted along with the institute.',
-    'You are signed out everywhere and cannot sign in again.',
+    'You are signed out everywhere, and your institute, its students and its skill catalogue are hidden immediately.',
+    'Nothing is deleted for 14 days. Sign in before then and choose “Keep my account” to bring everything back.',
+    'After 14 days, the institute, every student account under it and their data are deleted permanently.',
+    'Recruiters keep the requests they sent you as read-only history.',
   ];
 };
+
+const Switch = ({
+  checked,
+  onChange,
+  disabled,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  label: string;
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    onClick={() => onChange(!checked)}
+    disabled={disabled}
+    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 ${
+      checked ? 'bg-primary' : 'bg-input'
+    }`}
+  >
+    <span
+      className={`inline-block h-4 w-4 transform rounded-full bg-card shadow-sm transition-transform ${
+        checked ? 'translate-x-6' : 'translate-x-1'
+      }`}
+    />
+  </button>
+);
 
 export const SettingsPage = () => {
   const { user, isLoading } = useCurrentUser();
   const queryClient = useQueryClient();
 
   const [code, setCode] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [revealMissing, setRevealMissing] = useState(false);
   const [website, setWebsite] = useState<string | null>(null);
   const [contactEmail, setContactEmail] = useState<string | null>(null);
   const [contactPhone, setContactPhone] = useState<string | null>(null);
+  const [confirmRotate, setConfirmRotate] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState('');
@@ -86,6 +99,17 @@ export const SettingsPage = () => {
     enabled: isInstituteAdmin,
   });
 
+  const bans = useQuery({
+    queryKey: ['institute', 'bans'],
+    queryFn: () => api.get<{ items: BannedEmail[] }>('/institute/banned-emails').then((response) => response.items),
+    enabled: isInstituteAdmin,
+  });
+
+  const unban = useMutation({
+    mutationFn: (id: string) => api.delete(`/institute/banned-emails/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['institute', 'bans'] }),
+  });
+
   const toggleNotifications = useMutation({
     mutationFn: (enabled: boolean) => api.patch('/settings/notifications', { emailNotifications: enabled }),
     onSuccess: () => {
@@ -95,11 +119,21 @@ export const SettingsPage = () => {
   });
 
   const rotate = useMutation({
-    mutationFn: () => api.post<{ code: string; updatedAt: string }>('/institute/settings/student-code'),
+    mutationFn: () => api.post<StudentCodeResult>('/institute/settings/student-code'),
     onSuccess: (data) => {
       setCode(data.code);
-      setCopied(false);
+      setRevealed(null);
+      setRevealMissing(false);
+      setConfirmRotate(false);
       queryClient.invalidateQueries({ queryKey: ['institute', 'settings'] });
+    },
+  });
+
+  const reveal = useMutation({
+    mutationFn: () => api.get<StudentCodeReveal>('/institute/settings/student-code'),
+    onSuccess: (data) => {
+      setRevealed(data.code);
+      setRevealMissing(!data.code);
     },
   });
 
@@ -119,7 +153,7 @@ export const SettingsPage = () => {
       // The server already dropped every session; clear the cache so nothing
       // cached for this account survives in the browser.
       queryClient.clear();
-      navigate('/login?deleted=1', { replace: true });
+      navigate('/login?deletion=scheduled', { replace: true });
     },
     onError: () => setDeletePassword(''),
   });
@@ -130,39 +164,61 @@ export const SettingsPage = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Account details and email preferences." />
+      <PageHeader title="Settings" description="Your account, notifications and workspace." />
 
       <Card>
         <CardHeader>
           <CardTitle>Account</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-muted-foreground">Name</span>
-            <span className="font-medium text-foreground">{user.displayName}</span>
-          </div>
-          {user.username ? (
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-muted-foreground">Username</span>
-              <span className="font-medium text-foreground">{user.username}</span>
+        <CardContent className="space-y-5">
+          <div className="flex items-center gap-4">
+            <Avatar name={user.displayName} size="lg" />
+            <div className="min-w-0">
+              <p className="truncate text-[14px] font-semibold text-foreground">{user.displayName}</p>
+              <p className="truncate text-[13px] text-muted-foreground">{user.email}</p>
             </div>
+            <Badge variant="outline" className="ml-auto shrink-0">
+              {roleLabel(user.role)}
+            </Badge>
+          </div>
+
+          <dl className="divide-y divide-border/60 border-t border-border/60 pt-2 text-[13px]">
+            {user.username ? (
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <dt className="text-muted-foreground">Username</dt>
+                <dd className="font-medium text-foreground">{user.username}</dd>
+              </div>
+            ) : null}
+            {user.institute ? (
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <dt className="text-muted-foreground">Institute</dt>
+                <dd className="text-right font-medium text-foreground">
+                  {user.institute.name}
+                  <span className="block text-[12px] font-normal text-muted-foreground">{user.institute.aisheCode}</span>
+                </dd>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between gap-4 py-2.5">
+              <dt className="text-muted-foreground">Email address</dt>
+              <dd className="font-medium text-foreground">{user.email}</dd>
+            </div>
+          </dl>
+
+          {user.role === 'RECRUITER' ? (
+            <Link
+              to="/recruiter/profile"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground transition-colors hover:text-primary"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Company profile
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           ) : null}
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-muted-foreground">Email</span>
-            <span className="font-medium text-foreground">{user.email}</span>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-muted-foreground">Account type</span>
-            <Badge variant="outline">{roleLabel(user.role)}</Badge>
-          </div>
-          {user.institute ? (
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-muted-foreground">Institute</span>
-              <span className="text-right font-medium text-foreground">
-                {user.institute.name}
-                <span className="block text-xs font-normal text-muted-foreground">{user.institute.aisheCode}</span>
-              </span>
-            </div>
+
+          {user.role === 'STUDENT' ? (
+            <p className="text-[12px] leading-relaxed text-muted-foreground">
+              Your placement team manages this account. Contact them if you need it removed.
+            </p>
           ) : null}
         </CardContent>
       </Card>
@@ -174,36 +230,22 @@ export const SettingsPage = () => {
         <CardContent className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
-              <p className="text-sm font-medium text-foreground">Optional emails</p>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Hiring-request updates, shortlist notifications and other product emails.
+              <p className="text-[13px] font-medium text-foreground">Product emails</p>
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                Hiring request updates, shortlist notifications and other helpful emails.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={enabled}
-              aria-label="Send optional emails"
-              onClick={() => toggleNotifications.mutate(!enabled)}
+            <Switch
+              checked={enabled}
+              onChange={(next) => toggleNotifications.mutate(next)}
               disabled={toggleNotifications.isPending}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
-                enabled ? 'bg-primary' : 'bg-input'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-card shadow transition-transform ${
-                  enabled ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
-            </button>
+              label="Send product emails"
+            />
           </div>
 
-          <div className="rounded-md border border-border bg-muted/50 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-            <p className="font-medium text-foreground">These are always sent</p>
-            <p className="mt-1">
-              Verification codes, registration links, password resets and account-security messages. Turning optional
-              emails off never blocks you from creating an account or recovering it.
-            </p>
+          <div className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-[12px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">Security emails are always sent</p>
+            <p className="mt-1">Verification codes, registration links and password resets are never affected by this setting.</p>
           </div>
 
           {toggleNotifications.isError ? <Alert tone="error">{errorMessage(toggleNotifications.error)}</Alert> : null}
@@ -214,62 +256,52 @@ export const SettingsPage = () => {
         <>
           <Card>
             <CardHeader>
-              <CardTitle>Student verification code</CardTitle>
+              <CardTitle>Institute code</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Students need this 32-character code to register for your institute. Only a hash is stored, so it is
-                shown once when it is generated. If you lose it, generate a new one.
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                Students use this code to join your institute. Keep it somewhere safe — only administrators can see it.
               </p>
 
-              {code ? (
-                <div className="rounded-md border border-border bg-muted/60 p-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">New code — copy it now</p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <code className="flex-1 break-all font-mono text-sm text-foreground">{code}</code>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(code);
-                          setCopied(true);
-                        } catch {
-                          setCopied(false);
-                        }
-                      }}
-                    >
-                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copied ? 'Copied' : 'Copy'}
-                    </Button>
+              {code ?? revealed ? (
+                <div className="rounded-xl border border-border bg-muted/30 p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                    {code ? 'New code' : 'Current code'}
+                  </p>
+                  <div className="mt-2 flex items-center gap-3">
+                    <code className="flex-1 break-all font-mono text-[13px] leading-relaxed text-foreground">
+                      {code ?? revealed}
+                    </code>
+                    <CopyButton value={(code ?? revealed) as string} />
                   </div>
                 </div>
-              ) : (
-                <Alert tone="warning" title="The current code cannot be displayed">
-                  It was included in your welcome email. Rotating it is the only way to see it again.
+              ) : revealMissing ? (
+                <Alert tone="info" title="This code can't be shown">
+                  It was created before codes could be stored securely. Generate a new one to see it.
                 </Alert>
+              ) : (
+                <p className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-5 text-[13px] text-muted-foreground">
+                  The code is hidden until you ask for it.
+                </p>
               )}
 
               {rotate.isError ? <Alert tone="error">{errorMessage(rotate.error)}</Alert> : null}
+              {reveal.isError ? <Alert tone="error">{errorMessage(reveal.error)}</Alert> : null}
 
               <div className="flex flex-wrap items-center gap-3">
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Generate a new student code? Students who already registered keep their accounts; only future registrations need the new code.',
-                      )
-                    ) {
-                      rotate.mutate();
-                    }
-                  }}
-                  disabled={rotate.isPending}
+                  onClick={() => reveal.mutate()}
+                  disabled={reveal.isPending || rotate.isPending}
                 >
-                  <KeyRound className="h-4 w-4" />
+                  {reveal.isPending ? <Spinner /> : <Eye className="h-4 w-4" />}
+                  Show current code
+                </Button>
+                <Button variant="outline" onClick={() => setConfirmRotate(true)} disabled={rotate.isPending}>
+                  {rotate.isPending ? <Spinner /> : <KeyRound className="h-4 w-4" />}
                   Generate new code
                 </Button>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-[12px] text-muted-foreground">
                   {institute.data?.studentCodeUpdatedAt
                     ? `Last changed ${new Date(institute.data.studentCodeUpdatedAt).toLocaleString()}`
                     : 'Never changed'}
@@ -289,19 +321,16 @@ export const SettingsPage = () => {
                 <Alert tone="error">{errorMessage(institute.error)}</Alert>
               ) : (
                 <form
-                  className="space-y-4"
+                  className="space-y-5"
                   onSubmit={(event) => {
                     event.preventDefault();
                     saveInstitute.mutate();
                   }}
                 >
-                  <div className="rounded-md border border-border bg-muted/50 px-3 py-2.5">
-                    <p className="text-sm font-medium text-foreground">{institute.data?.name}</p>
-                    <p className="text-xs text-muted-foreground">
+                  <div className="rounded-xl border border-border bg-muted/30 px-4 py-3">
+                    <p className="text-[13px] font-medium text-foreground">{institute.data?.name}</p>
+                    <p className="text-[12px] text-muted-foreground">
                       AISHE {institute.data?.aisheCode} · {institute.data?.district}, {institute.data?.state}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      The name and location come from the AISHE directory and cannot be edited here.
                     </p>
                   </div>
 
@@ -333,51 +362,109 @@ export const SettingsPage = () => {
                   </Field>
 
                   {saveInstitute.isError ? <Alert tone="error">{errorMessage(saveInstitute.error)}</Alert> : null}
-                  {saveInstitute.isSuccess ? <Alert tone="success">Institute details saved.</Alert> : null}
+                  {saveInstitute.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
 
                   <Button type="submit" disabled={saveInstitute.isPending}>
-                    Save institute details
+                    {saveInstitute.isPending ? <Spinner /> : null}
+                    Save changes
                   </Button>
                 </form>
               )}
             </CardContent>
           </Card>
 
-          <div className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 text-xs leading-relaxed text-muted-foreground">
+          <div className="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-[12px] leading-relaxed text-muted-foreground">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              Your institute student code is a shared secret. Anyone with the code and your institute in the list can
-              create a student account. Rotate it if it leaks; existing students are unaffected.
+              Treat the institute code like a password. If it spreads too widely, generate a new one — students who
+              have already joined are unaffected.
             </p>
           </div>
         </>
       ) : null}
 
-      <Card className="border-destructive/40">
-        <CardHeader>
-          <CardTitle>Delete account</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Deleting your {roleLabel(user.role).toLowerCase()} account is permanent and happens immediately. Here is
-            exactly what that means for you:
-          </p>
-          <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
-            {deletionConsequences(user.role).map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
+      {isInstituteAdmin ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Blocked addresses</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-[13px] leading-relaxed text-muted-foreground">
+              Addresses you chose to block when rejecting a request. Blocked addresses cannot join this institute.
+              Unblock one here if you change your mind.
+            </p>
 
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs leading-relaxed text-destructive">
-            There is no waiting period and no recovery. A confirmation email is sent before anything is removed.
-          </div>
+            {unban.isError ? <Alert tone="error">{errorMessage(unban.error)}</Alert> : null}
 
-          <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
-            <Trash2 className="h-4 w-4" />
-            Delete my account
-          </Button>
-        </CardContent>
-      </Card>
+            {bans.isLoading ? (
+              <p className="text-[13px] text-muted-foreground">Loading…</p>
+            ) : (bans.data ?? []).length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-5 text-[13px] text-muted-foreground">
+                No addresses are blocked.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border/60 rounded-xl border border-border">
+                {(bans.data ?? []).map((ban) => (
+                  <li key={ban.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-medium text-foreground">{ban.email}</p>
+                      <p className="text-[12px] text-muted-foreground">
+                        Blocked {new Date(ban.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => unban.mutate(ban.id)}
+                      disabled={unban.isPending}
+                    >
+                      Unblock
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {user.role !== 'STUDENT' ? (
+        <Card className="border-destructive/30">
+          <CardHeader>
+            <CardTitle>Schedule deletion</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-[13px] leading-relaxed text-muted-foreground">
+              This is reversible for 14 days. Here's what happens:
+            </p>
+            <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-muted-foreground">
+              {deletionConsequences(user.role).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+
+            <div className="rounded-xl border border-destructive/25 bg-destructive/[0.06] px-4 py-3 text-[12px] leading-relaxed text-destructive">
+              You'll be signed out immediately. Nothing is deleted until the date in your email.
+            </div>
+
+            <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
+              <Trash2 className="h-4 w-4" />
+              Schedule deletion
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmRotate}
+        onOpenChange={setConfirmRotate}
+        title="Generate a new institute code?"
+        description="Students who already joined keep their accounts. Only future registrations need the new code."
+        confirmLabel="Generate"
+        tone="default"
+        busy={rotate.isPending}
+        onConfirm={() => rotate.mutate()}
+      />
 
       <Dialog
         open={deleteOpen}
@@ -391,22 +478,21 @@ export const SettingsPage = () => {
         }}
       >
         <DialogContent
-          title="Delete your account permanently?"
-          description="This cannot be undone. Confirm with your password to continue."
+          title="Schedule this account for deletion?"
+          description="You'll be signed out now. You can cancel within 14 days by signing in again."
         >
           <div className="space-y-4">
-            <Alert tone="warning" title="This is permanent">
+            <Alert tone="warning" title="Nothing is deleted today">
               {user.role === 'INSTITUTE_ADMIN'
-                ? 'Your institute account and every student account belonging to it will be deleted immediately.'
-                : 'Your account and profile will be deleted immediately.'}
+                ? 'Your institute, its students and its skill catalogue are hidden right away. Sign in before the date in your email to bring everything back.'
+                : 'Your account is hidden right away. Sign in before the date in your email to bring it back.'}
             </Alert>
 
             {deleteAccount.isError ? <Alert tone="error">{errorMessage(deleteAccount.error)}</Alert> : null}
 
             <Field label="Your password" htmlFor="deletePassword" required>
-              <Input
+              <PasswordInput
                 id="deletePassword"
-                type="password"
                 autoComplete="current-password"
                 value={deletePassword}
                 onChange={(event) => setDeletePassword(event.target.value)}
@@ -416,7 +502,6 @@ export const SettingsPage = () => {
             <Field
               label="Type DELETE to confirm"
               htmlFor="deleteConfirm"
-              hint="Capitals, exactly as shown"
               error={deleteConfirm.length > 0 && deleteConfirm !== 'DELETE' ? 'Type DELETE in capitals' : undefined}
               required
             >
@@ -438,7 +523,7 @@ export const SettingsPage = () => {
                 onClick={() => deleteAccount.mutate()}
               >
                 {deleteAccount.isPending ? <Spinner /> : <Trash2 className="h-3.5 w-3.5" />}
-                Delete permanently
+                Confirm deletion
               </Button>
             </div>
           </div>
@@ -447,5 +532,3 @@ export const SettingsPage = () => {
     </div>
   );
 };
-
-export type { AuthUser };

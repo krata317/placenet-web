@@ -1,4 +1,10 @@
-import type { EducationLevel, ProfileCompletion, StudentDashboard, StudentProfile } from '@campusconnect/shared';
+import type {
+  EducationLevel,
+  NotificationPage,
+  ProfileCompletion,
+  StudentDashboard,
+  StudentProfile,
+} from '@placenet/shared';
 import { studentRepository } from '../repositories/student.repository';
 import { skillRepository } from '../repositories/skill.repository';
 import { shortlistRepository } from '../repositories/shortlist.repository';
@@ -89,7 +95,7 @@ export const calculateCompletion = (profile: StudentProfile): ProfileCompletion 
 export const studentService = {
   async getProfile(studentId: string, instituteId: string): Promise<StudentProfile> {
     const profile = await studentRepository.getProfile(studentId, instituteId);
-    if (!profile) throw notFound('Student profile not found');
+    if (!profile) throw notFound("We couldn't find that profile.");
     return profile;
   },
 
@@ -110,7 +116,7 @@ export const studentService = {
     },
   ): Promise<StudentProfile> {
     const existing = await studentRepository.getProfile(studentId, instituteId);
-    if (!existing) throw notFound('Student profile not found');
+    if (!existing) throw notFound("We couldn't find that profile.");
 
     // Only the fixed profile fields are writable. Role and institute are never
     // part of this payload, so a student cannot move themselves to another
@@ -138,7 +144,7 @@ export const studentService = {
 
   async deleteEducation(studentId: string, instituteId: string, level: EducationLevel): Promise<StudentProfile> {
     const removed = await studentRepository.deleteEducation(studentId, instituteId, level);
-    if (!removed) throw notFound('That education record does not exist');
+    if (!removed) throw notFound("We couldn't find that record.");
     return this.getProfile(studentId, instituteId);
   },
 
@@ -154,13 +160,13 @@ export const studentService = {
     payload: Record<string, unknown>,
   ): Promise<StudentProfile> {
     const updated = await studentRepository.updateExperience(studentId, instituteId, experienceId, experienceProps(payload));
-    if (!updated) throw notFound('Experience record not found');
+    if (!updated) throw notFound("We couldn't find that experience.");
     return this.getProfile(studentId, instituteId);
   },
 
   async deleteExperience(studentId: string, instituteId: string, experienceId: string): Promise<StudentProfile> {
     const removed = await studentRepository.deleteExperience(studentId, instituteId, experienceId);
-    if (!removed) throw notFound('Experience record not found');
+    if (!removed) throw notFound("We couldn't find that experience.");
     return this.getProfile(studentId, instituteId);
   },
 
@@ -169,11 +175,19 @@ export const studentService = {
     if (unique.length > 0) {
       const skills = await skillRepository.findManyByIds(unique, instituteId);
       if (skills.length !== unique.length) {
-        throw badRequest('One or more selected skills are not in your institute skill catalogue');
+        throw badRequest('Some of those skills are no longer available.');
       }
-      const inactive = skills.filter((skill) => !skill.active);
-      if (inactive.length > 0) {
-        throw badRequest(`These skills are no longer offered: ${inactive.map((skill) => skill.name).join(', ')}`);
+      // A skill the institute has since deactivated may stay on a profile that
+      // already had it, so a student is never trapped by a checkbox that is no
+      // longer shown. Adding a deactivated skill that was not already selected
+      // is still refused.
+      const existing = await studentRepository.getProfile(studentId, instituteId);
+      const alreadyLinked = new Set((existing?.skills ?? []).map((skill) => skill.id));
+      const newlyAddedInactive = skills.filter((skill) => !skill.active && !alreadyLinked.has(skill.id));
+      if (newlyAddedInactive.length > 0) {
+        throw badRequest(
+          `These skills are no longer offered: ${newlyAddedInactive.map((skill) => skill.name).join(', ')}`,
+        );
       }
     }
     await studentRepository.setSkills(studentId, instituteId, unique);
@@ -197,10 +211,16 @@ export const studentService = {
     };
   },
 
-  async listNotifications(studentId: string, instituteId: string, page: number, pageSize: number) {
+  async listNotifications(
+    studentId: string,
+    instituteId: string,
+    page: number,
+    pageSize: number,
+    unreadOnly = false,
+  ): Promise<NotificationPage> {
     const [items, total, unread] = await Promise.all([
-      shortlistRepository.listForStudent(studentId, instituteId, page, pageSize),
-      shortlistRepository.countForStudent(studentId, instituteId),
+      shortlistRepository.listForStudent(studentId, instituteId, page, pageSize, unreadOnly),
+      shortlistRepository.countForStudent(studentId, instituteId, unreadOnly),
       shortlistRepository.countUnread(studentId, instituteId),
     ]);
     return { items, total, page, pageSize, unread };
@@ -208,10 +228,6 @@ export const studentService = {
 
   async markNotificationRead(studentId: string, instituteId: string, notificationId: string): Promise<void> {
     const updated = await shortlistRepository.markRead(studentId, instituteId, notificationId);
-    if (!updated) throw notFound('Notification not found');
-  },
-
-  async shortlistHistory(studentId: string, instituteId: string) {
-    return studentRepository.shortlistHistory(studentId, instituteId);
+    if (!updated) throw notFound("We couldn't find that notification.");
   },
 };

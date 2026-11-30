@@ -1,24 +1,23 @@
 # ---------------------------------------------------------------------------
-# CampusConnect — systemd unit for the compiled Express API
+# Placenet — systemd unit for the compiled Express API
 #
 # Install:
-#   sudo cp deploy/systemd/campusconnect-api.service /etc/systemd/system/
+#   sudo cp deploy/systemd/placenet-api.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now campusconnect-api
-#   sudo systemctl status campusconnect-api --no-pager
-#   journalctl -u campusconnect-api -f          # live logs
+#   sudo systemctl enable --now placenet-api
+#   sudo systemctl status placenet-api --no-pager
+#   journalctl -u placenet-api -f          # live logs
 #
 # The service runs the compiled output (apps/api/dist/index.js), not tsx, so
 # production never needs the TypeScript toolchain at runtime.
 #
-# Ownership: /opt/campusconnect and /opt/campusconnect/.env must be readable by
-# the `campusconnect` user. The deployment guide ends with a single
-# `chown -R campusconnect:campusconnect /opt/campusconnect`.
+# Ownership: /opt/placenet and /opt/placenet/.env must be readable by
+# the `placenet` user. The deployment guide ends with a single
+# `chown -R placenet:placenet /opt/placenet`.
 # ---------------------------------------------------------------------------
 
 [Unit]
-Description=CampusConnect API (Express + Neo4j)
-Documentation=file:///opt/campusconnect/DEPLOYMENT.md
+Description=Placenet API (Express + Neo4j)
 After=network-online.target
 Wants=network-online.target
 
@@ -28,17 +27,17 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-User=campusconnect
-Group=campusconnect
-WorkingDirectory=/opt/campusconnect
+User=placenet
+Group=placenet
+WorkingDirectory=/opt/placenet
 
 # Connection details and secrets. NODE_ENV is also set here so the service runs
 # in production mode even if the file omits it — but EnvironmentFile values take
 # precedence, so .env must contain NODE_ENV=production as well.
-EnvironmentFile=/opt/campusconnect/.env
+EnvironmentFile=/opt/placenet/.env
 Environment=NODE_ENV=production
 
-ExecStart=/usr/bin/node /opt/campusconnect/apps/api/dist/index.js
+ExecStart=/usr/bin/node /opt/placenet/apps/api/dist/index.js
 
 # The API stays up when Neo4j is briefly unavailable (AuraDB Free pauses after
 # inactivity) and reports itself unready on /api/health/ready instead of
@@ -56,7 +55,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/campusconnect
+ReadWritePaths=/opt/placenet
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
@@ -67,7 +66,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=campusconnect-api
+SyslogIdentifier=placenet-api
 
 [Install]
 WantedBy=multi-user.target

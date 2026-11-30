@@ -8,5 +8,5 @@ export default defineConfig({
   platform: 'node',
   clean: true,
   sourcemap: true,
-  noExternal: ['@campusconnect/shared'],
+  noExternal: ['@placenet/shared'],
 });

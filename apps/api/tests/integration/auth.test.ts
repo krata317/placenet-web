@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDatabase, disconnectTestDatabase, hasTestDb, resetDatabase, testDbSkipReason } from '../helpers/db';
 import { createTestClient, uniqueEmail, STUDENT_PASSWORD, ADMIN_PASSWORD } from '../helpers/client';
-import { createInstituteFixture } from '../helpers/fixtures';
+import { createInstituteFixture, createStudentFixture, submitOnboarding, uniqueRoll } from '../helpers/fixtures';
 import { getOutbox, clearOutbox } from '../../src/email/mailer';
 import { readOne, writeQuery } from '../../src/db/neo4j';
 
@@ -10,14 +10,6 @@ const describeDb = hasTestDb ? describe : describe.skip;
 if (!hasTestDb) {
   console.warn(`[auth.test] ${testDbSkipReason}`);
 }
-
-const studentBody = (instituteId: string, studentCode: string, email = uniqueEmail('student')) => ({
-  fullName: 'Asha Verma',
-  email,
-  password: STUDENT_PASSWORD,
-  instituteId,
-  studentCode,
-});
 
 describeDb('authentication and access control', () => {
   beforeAll(async () => {
@@ -33,48 +25,59 @@ describeDb('authentication and access control', () => {
     clearOutbox();
   });
 
-  it('registers a student when the institute code matches', async () => {
+  it('files a join request when the institute code matches, without creating an account', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    const email = uniqueEmail('student');
+    const { response, email } = await submitOnboarding(institute);
 
-    const response = await client.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode, email));
+    expect(response.status).toBe(202);
+    expect(response.body.status).toBe('PENDING');
+    expect(response.body.requestId).toBeTruthy();
 
-    expect(response.status).toBe(201);
-    expect(response.body.user.role).toBe('STUDENT');
-    expect(response.body.user.institute.id).toBe(institute.instituteId);
-    expect(response.body.user.email).toBe(email);
+    // No session, and no student account.
+    const me = await createTestClient().get('/api/auth/me');
+    expect(me.status).toBe(401);
+    const account = await readOne<{ total: number }>('MATCH (s:Student {email: $email}) RETURN count(s) AS total', { email });
+    expect(account?.total ?? 0).toBe(0);
   });
 
   it('rejects a student code that belongs to another institute', async () => {
     const northfield = await createInstituteFixture();
-    const lakeside = await createInstituteFixture({ name: 'Lakeside College' });
-    const client = createTestClient();
+    const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
 
-    const response = await client.post(
-      '/api/auth/register/student',
-      studentBody(northfield.instituteId, lakeside.studentCode),
-    );
+    const crossed = await createTestClient().post('/api/auth/onboarding', {
+      fullName: 'Asha Verma',
+      rollNumber: uniqueRoll(),
+      email: uniqueEmail('student'),
+      password: STUDENT_PASSWORD,
+      instituteId: northfield.instituteId,
+      studentCode: lakeside.studentCode,
+    });
 
-    expect(response.status).toBe(400);
-    expect(response.body.error.message).toMatch(/student code/i);
+    expect(crossed.status).toBe(400);
+    expect(crossed.body.error.message).toMatch(/student code/i);
   });
 
   it('rejects an unknown institute', async () => {
     const client = createTestClient();
-    const response = await client.post('/api/auth/register/student', studentBody('ins_missing', 'A'.repeat(32)));
+    const response = await client.post('/api/auth/onboarding', {
+      fullName: 'Asha Verma',
+      rollNumber: uniqueRoll(),
+      email: uniqueEmail('student'),
+      password: STUDENT_PASSWORD,
+      instituteId: 'ins_missing',
+      studentCode: 'A'.repeat(32),
+    });
     expect(response.status).toBe(400);
   });
 
   it('stores a bcrypt hash, never the plaintext password', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    const email = uniqueEmail('student');
-    await client.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode, email));
+    const { email } = await submitOnboarding(institute);
 
-    const row = await readOne<{ passwordHash: string }>('MATCH (s:Student {email: $email}) RETURN s.passwordHash AS passwordHash', {
-      email,
-    });
+    const row = await readOne<{ passwordHash: string }>(
+      'MATCH (r:OnboardingRequest {email: $email}) RETURN r.passwordHash AS passwordHash',
+      { email },
+    );
 
     expect(row?.passwordHash).toBeTruthy();
     expect(row?.passwordHash).not.toBe(STUDENT_PASSWORD);
@@ -83,34 +86,34 @@ describeDb('authentication and access control', () => {
 
   it('keeps the session alive across requests', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    await client.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode));
+    const student = await createStudentFixture(institute);
 
-    const me = await client.get('/api/auth/me');
+    const me = await student.client.get('/api/auth/me');
     expect(me.status).toBe(200);
     expect(me.body.user.role).toBe('STUDENT');
   });
 
-  it('rejects a duplicate email address', async () => {
+  it('refuses a second open request for the same address', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    const email = uniqueEmail('student');
+    const first = await submitOnboarding(institute);
 
-    await client.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode, email));
-    const second = await createTestClient().post(
-      '/api/auth/register/student',
-      studentBody(institute.instituteId, institute.studentCode, email),
-    );
+    const second = await createTestClient().post('/api/auth/onboarding', {
+      fullName: 'Asha Verma',
+      rollNumber: uniqueRoll(),
+      email: first.email,
+      password: STUDENT_PASSWORD,
+      instituteId: institute.instituteId,
+      studentCode: institute.studentCode,
+    });
 
     expect(second.status).toBe(409);
   });
 
   it('returns the same message for a wrong password and an unknown account', async () => {
     const institute = await createInstituteFixture();
-    const email = uniqueEmail('student');
-    await createTestClient().post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode, email));
+    const student = await createStudentFixture(institute);
 
-    const wrongPassword = await createTestClient().post('/api/auth/login', { identifier: email, password: 'WrongPass123' });
+    const wrongPassword = await createTestClient().post('/api/auth/login', { identifier: student.email, password: 'WrongPass123' });
     const unknown = await createTestClient().post('/api/auth/login', { identifier: uniqueEmail('nobody'), password: 'WrongPass123' });
 
     expect(wrongPassword.status).toBe(401);
@@ -118,18 +121,21 @@ describeDb('authentication and access control', () => {
     expect(wrongPassword.body.error.message).toBe(unknown.body.error.message);
   });
 
-  it('refuses a student signing in through the administrator tab', async () => {
+  it('names the right tab when a student signs in through the administrator tab', async () => {
     const institute = await createInstituteFixture();
-    const email = uniqueEmail('student');
-    await createTestClient().post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode, email));
+    const student = await createStudentFixture(institute);
 
     const response = await createTestClient().post('/api/auth/login', {
-      identifier: email,
+      identifier: student.email,
       password: STUDENT_PASSWORD,
       role: 'INSTITUTE_ADMIN',
     });
 
-    expect(response.status).toBe(401);
+    // The password is correct, so the answer says which tab to use instead of
+    // pretending the credentials are wrong.
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toMatch(/student account/i);
+    expect(response.body.error.message).toMatch(/Student tab/i);
   });
 
   it('signs an institute administrator in with a username', async () => {
@@ -151,13 +157,12 @@ describeDb('authentication and access control', () => {
 
   it('clears the session on sign out', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    await client.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode));
+    const student = await createStudentFixture(institute);
 
-    const logout = await client.post('/api/auth/logout');
+    const logout = await student.client.post('/api/auth/logout');
     expect(logout.status).toBe(204);
 
-    const me = await client.get('/api/auth/me');
+    const me = await student.client.get('/api/auth/me');
     expect(me.status).toBe(401);
   });
 
@@ -183,25 +188,22 @@ describeDb('authentication and access control', () => {
 
   it('enforces role separation between the three portals', async () => {
     const institute = await createInstituteFixture();
-    const studentClient = createTestClient();
-    await studentClient.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode));
+    const student = await createStudentFixture(institute);
 
-    expect((await studentClient.get('/api/institute/stats')).status).toBe(403);
-    expect((await studentClient.get('/api/recruiter/profile')).status).toBe(403);
+    expect((await student.client.get('/api/institute/stats')).status).toBe(403);
+    expect((await student.client.get('/api/recruiter/profile')).status).toBe(403);
     expect((await institute.client.get('/api/student/me/profile')).status).toBe(403);
   });
 
   it('resets a password through an emailed single-use link', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    const email = uniqueEmail('student');
-    await client.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode, email));
+    const student = await createStudentFixture(institute);
     clearOutbox();
 
-    const request = await createTestClient().post('/api/auth/password-reset/request', { email, role: 'STUDENT' });
+    const request = await createTestClient().post('/api/auth/password-reset/request', { email: student.email, role: 'STUDENT' });
     expect(request.status).toBe(200);
 
-    const message = getOutbox().find((entry) => entry.to === email);
+    const message = getOutbox().find((entry) => entry.to === student.email);
     expect(message).toBeTruthy();
     const token = /token=([A-Za-z0-9_-]+)/.exec(message?.text ?? '')?.[1];
     expect(token).toBeTruthy();
@@ -212,7 +214,7 @@ describeDb('authentication and access control', () => {
     });
     expect(complete.status).toBe(200);
 
-    const login = await createTestClient().post('/api/auth/login', { identifier: email, password: 'BrandNewPass2026' });
+    const login = await createTestClient().post('/api/auth/login', { identifier: student.email, password: 'BrandNewPass2026' });
     expect(login.status).toBe(200);
 
     // The token is single-use.
@@ -225,7 +227,10 @@ describeDb('authentication and access control', () => {
 
   it('does not reveal whether an address has an account', async () => {
     const known = await createInstituteFixture();
-    const knownRequest = await createTestClient().post('/api/auth/password-reset/request', { email: known.adminEmail, role: 'INSTITUTE_ADMIN' });
+    const knownRequest = await createTestClient().post('/api/auth/password-reset/request', {
+      email: known.adminEmail,
+      role: 'INSTITUTE_ADMIN',
+    });
     const unknownRequest = await createTestClient().post('/api/auth/password-reset/request', {
       email: uniqueEmail('nobody'),
       role: 'STUDENT',
@@ -238,71 +243,58 @@ describeDb('authentication and access control', () => {
 
   it('gives a normal sign-in 10 minutes and a "Remember me" sign-in 7 days', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    const email = uniqueEmail('student');
+    const student = await createStudentFixture(institute);
 
-    const registered = await client.post(
-      '/api/auth/register/student',
-      studentBody(institute.instituteId, institute.studentCode, email),
-    );
-    expect(registered.status).toBe(201);
-
-    const shortLived = await sessionExpiry(registered.body.user.id);
+    const shortLived = await sessionExpiry(student.studentId);
     expect(shortLived).toBeTruthy();
     expect(minutesFromNow(shortLived as string)).toBeGreaterThan(9);
     expect(minutesFromNow(shortLived as string)).toBeLessThan(11);
 
     const remembered = await createTestClient().post('/api/auth/login', {
-      identifier: email,
+      identifier: student.email,
       password: STUDENT_PASSWORD,
       role: 'STUDENT',
       rememberMe: true,
     });
     expect(remembered.status).toBe(200);
 
-    const longLived = await sessionExpiry(remembered.body.user.id);
+    const longLived = await sessionExpiry(student.studentId);
     expect(longLived).toBeTruthy();
     expect(minutesFromNow(longLived as string)).toBeGreaterThan(7 * 24 * 60 - 5);
   });
 
   it('refuses protected requests once the session has expired', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    const registered = await client.post(
-      '/api/auth/register/student',
-      studentBody(institute.instituteId, institute.studentCode),
-    );
+    const student = await createStudentFixture(institute);
 
-    const before = await client.get('/api/auth/me');
+    const before = await student.client.get('/api/auth/me');
     expect(before.status).toBe(200);
 
     // Move the stored expiry into the past; the cookie itself stays valid.
     await writeQuery('MATCH (s:Session {userId: $userId}) SET s.expiresAt = $past', {
-      userId: registered.body.user.id,
+      userId: student.studentId,
       past: new Date(Date.now() - 1000).toISOString(),
     });
 
-    const after = await client.get('/api/auth/me');
+    const after = await student.client.get('/api/auth/me');
     expect(after.status).toBe(401);
 
-    const again = await client.get('/api/auth/me');
+    const again = await student.client.get('/api/auth/me');
     expect(again.status).toBe(401);
   });
 
   it('signs out existing sessions when a password is reset', async () => {
     const institute = await createInstituteFixture();
-    const client = createTestClient();
-    const email = uniqueEmail('student');
-    await client.post('/api/auth/register/student', studentBody(institute.instituteId, institute.studentCode, email));
+    const student = await createStudentFixture(institute);
     clearOutbox();
 
-    await createTestClient().post('/api/auth/password-reset/request', { email, role: 'STUDENT' });
+    await createTestClient().post('/api/auth/password-reset/request', { email: student.email, role: 'STUDENT' });
     const token = /token=([A-Za-z0-9_-]+)/.exec(getOutbox()[0]?.text ?? '')?.[1];
     expect(token).toBeTruthy();
 
     await createTestClient().post('/api/auth/password-reset/complete', { token, password: 'BrandNewPass2026' });
 
-    const me = await client.get('/api/auth/me');
+    const me = await student.client.get('/api/auth/me');
     expect(me.status).toBe(401);
   });
 
