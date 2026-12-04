@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  courseCreateSchema,
+  courseUpdateSchema,
   dispatchSchema,
   instituteProfileSchema,
   onboardingDecisionSchema,
@@ -19,6 +21,7 @@ import { accountDeletionService } from '../services/accountDeletion.service';
 import { requestService } from '../services/request.service';
 import { shortlistService } from '../services/shortlist.service';
 import { skillService } from '../services/skill.service';
+import { courseService } from '../services/course.service';
 import { banRepository } from '../repositories/ban.repository';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
 import { toCsv, withBom } from '../lib/csv';
@@ -63,6 +66,16 @@ institutePublicRouter.get(
     const { id } = parseBody(idParams, req.params);
     const items = await skillService.listActive(id);
     res.json({ items: items.map((skill) => ({ id: skill.id, name: skill.name, active: skill.active })) });
+  }),
+);
+
+/** Active courses of one institute, for the same reason. */
+institutePublicRouter.get(
+  '/:id/courses',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    const items = await courseService.listActive(id);
+    res.json({ items: items.map((course) => ({ id: course.id, name: course.name, active: course.active })) });
   }),
 );
 
@@ -135,8 +148,7 @@ instituteRouter.get(
         'Registration no.',
         'Full name',
         'Email',
-        'Undergraduate degree',
-        'Branch',
+        'Course',
         'Graduation year',
         'Score',
         'Active backlogs',
@@ -148,8 +160,7 @@ instituteRouter.get(
         item.rollNumber,
         item.fullName,
         item.email,
-        item.undergradDegree,
-        item.undergradBranch,
+        item.undergradCourse,
         item.undergradPassingYear,
         item.undergradScoreType === 'CGPA'
           ? `${item.undergradScoreValue ?? ''} / ${item.undergradScoreScale ?? ''} CGPA`
@@ -414,5 +425,30 @@ instituteRouter.patch(
     const { id } = parseBody(idParams, req.params);
     const body = parseBody(skillUpdateSchema, req.body);
     res.json({ skill: await skillService.update(currentInstituteId(req), id, body) });
+  }),
+);
+
+instituteRouter.get(
+  '/courses',
+  asyncHandler(async (req, res) => {
+    const query = parseQuery(z.object({ q: z.string().trim().max(120).default('') }), req.query);
+    res.json({ items: await courseService.listForAdmin(currentInstituteId(req), query.q) });
+  }),
+);
+
+instituteRouter.post(
+  '/courses',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(courseCreateSchema, req.body);
+    res.status(201).json({ course: await courseService.create(currentInstituteId(req), body.name) });
+  }),
+);
+
+instituteRouter.patch(
+  '/courses/:id',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    const body = parseBody(courseUpdateSchema, req.body);
+    res.json({ course: await courseService.update(currentInstituteId(req), id, body) });
   }),
 );

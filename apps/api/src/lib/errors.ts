@@ -31,7 +31,12 @@ export class AppError extends Error {
 
 export const badRequest = (message: string, details?: unknown) => new AppError(400, 'BAD_REQUEST', message, details);
 
-export const validationError = (fields: FieldError[], message = 'Some fields need your attention') =>
+/**
+ * The headline message names the first thing that actually failed, so a form
+ * never answers with "some fields need your attention" when it can say exactly
+ * which field and why. The full list still travels in `details.fields`.
+ */
+export const validationError = (fields: FieldError[], message = fields[0]?.message ?? 'Some fields need your attention') =>
   new AppError(400, 'VALIDATION_ERROR', message, { fields });
 
 export const unauthorized = (message = 'You need to sign in to continue') => new AppError(401, 'UNAUTHORIZED', message);

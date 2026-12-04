@@ -26,6 +26,7 @@ import { InstituteOnboardingPage } from '@/pages/institute/InstituteOnboardingPa
 import { InstituteStudentsPage } from '@/pages/institute/InstituteStudentsPage';
 import { InstituteStudentDetailPage } from '@/pages/institute/InstituteStudentDetailPage';
 import { InstituteSkillsPage } from '@/pages/institute/InstituteSkillsPage';
+import { InstituteCoursesPage } from '@/pages/institute/InstituteCoursesPage';
 import { InstituteRequestsPage } from '@/pages/institute/InstituteRequestsPage';
 import { InstituteRequestDetailPage } from '@/pages/institute/InstituteRequestDetailPage';
 import { InstituteRoleCandidatesPage } from '@/pages/institute/InstituteRoleCandidatesPage';
@@ -163,6 +164,7 @@ export const App = () => (
         <Route path="students" element={<InstituteStudentsPage />} />
         <Route path="students/:id" element={<InstituteStudentDetailPage />} />
         <Route path="skills" element={<InstituteSkillsPage />} />
+        <Route path="courses" element={<InstituteCoursesPage />} />
         <Route path="requests" element={<InstituteRequestsPage />} />
         <Route path="requests/:id" element={<InstituteRequestDetailPage />} />
         <Route path="roles/:roleId" element={<InstituteRoleCandidatesPage />} />

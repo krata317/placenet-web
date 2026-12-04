@@ -1,6 +1,7 @@
 import type { JobCriteria, RequestStatus } from '@placenet/shared';
 import { requestRepository, type RequestWithRoles, type RoleInput } from '../repositories/request.repository';
 import { skillRepository } from '../repositories/skill.repository';
+import { courseRepository } from '../repositories/course.repository';
 import { instituteRepository } from '../repositories/institute.repository';
 import { accountRepository } from '../repositories/account.repository';
 import { badRequest, conflict, notFound } from '../lib/errors';
@@ -30,19 +31,33 @@ const toRoleInputs = (input: RequestInput): RoleInput[] =>
     criteria: role.criteria,
   }));
 
-async function validateSkills(instituteId: string, roles: RoleInput[]): Promise<void> {
+async function validateCatalogue(instituteId: string, roles: RoleInput[]): Promise<void> {
   const ids = [...new Set(roles.flatMap((role) => [...role.criteria.requiredSkillIds, ...role.criteria.optionalSkillIds]))];
-  if (ids.length === 0) return;
-
-  const skills = await skillRepository.findManyByIds(ids, instituteId);
-  const found = new Set(skills.map((skill) => skill.id));
-  const unknown = ids.filter((id) => !found.has(id));
-  if (unknown.length > 0) {
-    throw badRequest('Some of those skills are no longer available.');
+  if (ids.length > 0) {
+    const skills = await skillRepository.findManyByIds(ids, instituteId);
+    const found = new Set(skills.map((skill) => skill.id));
+    const unknown = ids.filter((id) => !found.has(id));
+    if (unknown.length > 0) {
+      throw badRequest('Some of those skills are no longer available.');
+    }
+    const inactive = skills.filter((skill) => !skill.active);
+    if (inactive.length > 0) {
+      throw badRequest(`These skills are no longer offered by the institute: ${inactive.map((skill) => skill.name).join(', ')}`);
+    }
   }
-  const inactive = skills.filter((skill) => !skill.active);
-  if (inactive.length > 0) {
-    throw badRequest(`These skills are no longer offered by the institute: ${inactive.map((skill) => skill.name).join(', ')}`);
+
+  const courseIds = [...new Set(roles.flatMap((role) => role.criteria.allowedCourseIds))];
+  if (courseIds.length === 0) return;
+
+  const courses = await courseRepository.findManyByIds(courseIds, instituteId);
+  const known = new Set(courses.map((course) => course.id));
+  const unknownCourses = courseIds.filter((id) => !known.has(id));
+  if (unknownCourses.length > 0) {
+    throw badRequest('Some of those courses are no longer available.');
+  }
+  const inactiveCourses = courses.filter((course) => !course.active);
+  if (inactiveCourses.length > 0) {
+    throw badRequest(`These courses are no longer offered by the institute: ${inactiveCourses.map((course) => course.name).join(', ')}`);
   }
 }
 
@@ -95,7 +110,7 @@ export const requestService = {
     }
 
     const roles = toRoleInputs(input);
-    await validateSkills(institute.id, roles);
+    await validateCatalogue(institute.id, roles);
 
     const requestId = await requestRepository.create({
       recruiterId,
@@ -132,7 +147,7 @@ export const requestService = {
     }
 
     const roles = toRoleInputs(input);
-    await validateSkills(existing.instituteId, roles);
+    await validateCatalogue(existing.instituteId, roles);
     await requestRepository.update({
       requestId,
       recruiterId,

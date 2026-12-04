@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ExternalLink, Users, X } from 'lucide-react';
 import { DELETED_ACCOUNT_NOTICE } from '@placenet/shared';
 import type { HiringRequest } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
-import { useSkillCatalogue } from '@/hooks/useStudent';
+import { useCourseCatalogue, useSkillCatalogue } from '@/hooks/useStudent';
 import { Alert, ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/feedback';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -22,6 +22,7 @@ export const InstituteRequestDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const skills = useSkillCatalogue();
+  const courses = useCourseCatalogue();
   const [action, setAction] = useState<ReviewAction | null>(null);
   const [note, setNote] = useState('');
 
@@ -159,7 +160,7 @@ export const InstituteRequestDetailPage = () => {
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
                   <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Eligibility</p>
-                  <CriteriaSummary criteria={role.criteria} skills={skills.data ?? []} />
+                  <CriteriaSummary criteria={role.criteria} skills={skills.data ?? []} courses={courses.data ?? []} />
                 </div>
                 <div className="space-y-2">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Application</p>

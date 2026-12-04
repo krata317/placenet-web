@@ -83,7 +83,7 @@ export const InstituteStudentsPage = () => {
                 <TR>
                   <TH>Student</TH>
                   <TH>Reg. no.</TH>
-                  <TH>Undergraduate</TH>
+                  <TH>Course</TH>
                   <TH>Score</TH>
                   <TH>Backlogs</TH>
                   <TH>Skills</TH>
@@ -103,11 +103,8 @@ export const InstituteStudentsPage = () => {
                     </TD>
                     <TD className="font-mono text-[13px]">{student.rollNumber}</TD>
                     <TD>
-                      {student.undergradDegree ? (
-                        <>
-                          <p>{student.undergradDegree}</p>
-                          <p className="text-[12px] text-muted-foreground">{student.undergradBranch ?? '—'}</p>
-                        </>
+                      {student.undergradCourse ? (
+                        <p>{student.undergradCourse}</p>
                       ) : (
                         <span className="text-[12px] text-muted-foreground">Not added</span>
                       )}

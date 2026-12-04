@@ -16,6 +16,7 @@ interface SchemaStatement {
  *   (InstituteAdmin)-[:ADMINISTERS]->(Institute)
  *   (Student)-[:BELONGS_TO]->(Institute)
  *   (Skill)-[:BELONGS_TO]->(Institute)
+ *   (Course)-[:BELONGS_TO]->(Institute)
  *   (HiringRequest)-[:SENT_TO]->(Institute)
  *
  * Recruiters are deliberately *not* affiliated with an institute. A recruiter
@@ -92,6 +93,12 @@ const constraints: SchemaStatement[] = [
     name: 'skill_institute_namekey_unique',
     statement: 'CREATE CONSTRAINT skill_institute_namekey_unique IF NOT EXISTS FOR (n:Skill) REQUIRE (n.instituteId, n.nameKey) IS UNIQUE',
   },
+  { name: 'course_id_unique', statement: 'CREATE CONSTRAINT course_id_unique IF NOT EXISTS FOR (n:Course) REQUIRE n.id IS UNIQUE' },
+  // Course names are unique per institute, exactly like skills.
+  {
+    name: 'course_institute_namekey_unique',
+    statement: 'CREATE CONSTRAINT course_institute_namekey_unique IF NOT EXISTS FOR (n:Course) REQUIRE (n.instituteId, n.nameKey) IS UNIQUE',
+  },
   { name: 'education_id_unique', statement: 'CREATE CONSTRAINT education_id_unique IF NOT EXISTS FOR (n:Education) REQUIRE n.id IS UNIQUE' },
   { name: 'experience_id_unique', statement: 'CREATE CONSTRAINT experience_id_unique IF NOT EXISTS FOR (n:Experience) REQUIRE n.id IS UNIQUE' },
   {
@@ -141,6 +148,8 @@ const indexes: SchemaStatement[] = [
   { name: 'admin_institute_idx', statement: 'CREATE INDEX admin_institute_idx IF NOT EXISTS FOR (n:InstituteAdmin) ON (n.instituteId)' },
   { name: 'skill_institute_idx', statement: 'CREATE INDEX skill_institute_idx IF NOT EXISTS FOR (n:Skill) ON (n.instituteId)' },
   { name: 'skill_active_idx', statement: 'CREATE INDEX skill_active_idx IF NOT EXISTS FOR (n:Skill) ON (n.active)' },
+  { name: 'course_institute_idx', statement: 'CREATE INDEX course_institute_idx IF NOT EXISTS FOR (n:Course) ON (n.instituteId)' },
+  { name: 'course_active_idx', statement: 'CREATE INDEX course_active_idx IF NOT EXISTS FOR (n:Course) ON (n.active)' },
   { name: 'request_institute_idx', statement: 'CREATE INDEX request_institute_idx IF NOT EXISTS FOR (n:HiringRequest) ON (n.instituteId)' },
   { name: 'request_recruiter_idx', statement: 'CREATE INDEX request_recruiter_idx IF NOT EXISTS FOR (n:HiringRequest) ON (n.recruiterId)' },
   { name: 'request_status_idx', statement: 'CREATE INDEX request_status_idx IF NOT EXISTS FOR (n:HiringRequest) ON (n.status)' },

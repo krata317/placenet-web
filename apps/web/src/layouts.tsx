@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   ClipboardList,
+  GraduationCap,
   LayoutDashboard,
   ListChecks,
   Send,
@@ -24,6 +25,7 @@ const instituteNav: NavItem[] = [
   { to: '/institute/onboarding', label: 'Join requests', icon: UserPlus },
   { to: '/institute/students', label: 'Students', icon: Users },
   { to: '/institute/skills', label: 'Skills', icon: Wrench },
+  { to: '/institute/courses', label: 'Courses', icon: GraduationCap },
   { to: '/institute/requests', label: 'Hiring requests', icon: ClipboardList },
   { to: '/institute/dispatches', label: 'Dispatches', icon: Send },
 ];

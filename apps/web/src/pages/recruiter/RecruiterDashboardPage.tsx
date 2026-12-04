@@ -120,7 +120,7 @@ export const RecruiterDashboardPage = () => {
               />
             </div>
           ) : (
-            <TableWrap className="rounded-none border-0 shadow-none">
+            <TableWrap className="rounded-t-none rounded-b-2xl border-0 shadow-none">
               <Table>
                 <THead>
                   <TR>

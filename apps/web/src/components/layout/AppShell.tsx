@@ -86,7 +86,12 @@ export const AppShell = ({
     return match?.label ?? roleLabel;
   }, [location.pathname, navItems, roleLabel, sectionAliases, user?.role]);
 
-  const identity = user?.institute?.name ?? user?.displayName ?? roleLabel;
+  // The header and the sidebar footer identify the workspace: an institute
+  // shows its institute, everyone else shows their own name.
+  const identity =
+    user?.role === 'INSTITUTE_ADMIN'
+      ? user.institute?.name ?? user.displayName
+      : user?.displayName ?? user?.institute?.name ?? roleLabel;
 
   const sidebar = (
     <>

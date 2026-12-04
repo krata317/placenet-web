@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronDown, Download, Search, Send, Users, X } from 
 import { DELETED_ACCOUNT_NOTICE } from '@placenet/shared';
 import type { CandidateEvaluation, CandidateListResult, EligibilityCheck, ShortlistEntry } from '@placenet/shared';
 import { api, ApiError, errorMessage } from '@/lib/api';
-import { useSkillCatalogue } from '@/hooks/useStudent';
+import { useCourseCatalogue, useSkillCatalogue } from '@/hooks/useStudent';
 import { Alert, EmptyState, ErrorState, LoadingState, Spinner } from '@/components/ui/feedback';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +30,7 @@ export const InstituteRoleCandidatesPage = () => {
   const { roleId } = useParams<{ roleId: string }>();
   const queryClient = useQueryClient();
   const skills = useSkillCatalogue();
+  const courses = useCourseCatalogue();
 
   const [eligibleOnly, setEligibleOnly] = useState(true);
   const [search, setSearch] = useState('');
@@ -108,6 +109,17 @@ export const InstituteRoleCandidatesPage = () => {
     setSelected((current) => (current.includes(studentId) ? current.filter((id) => id !== studentId) : [...current, studentId]));
   };
 
+  // "Select all" works on the students this page can actually send: the
+  // eligible ones. Ineligible students are never added silently.
+  const selectableOnPage = data.candidates.filter((candidate) => candidate.eligible).map((candidate) => candidate.studentId);
+  const pageAllSelected = selectableOnPage.length > 0 && selectableOnPage.every((id) => selected.includes(id));
+  const togglePage = (checked: boolean) => {
+    setSelected((current) =>
+      checked ? [...new Set([...current, ...selectableOnPage])] : current.filter((id) => !selectableOnPage.includes(id)),
+    );
+  };
+  const shortlistedIds = (shortlist.data ?? []).filter((entry) => !entry.deleted).map((entry) => entry.studentId);
+
   const dispatchError = dispatch.error instanceof ApiError ? dispatch.error : null;
   const ineligibleFromServer =
     (dispatchError?.details as { ineligible?: { studentId: string; fullName: string; reasons: string[] }[] } | undefined)?.ineligible ?? [];
@@ -178,7 +190,7 @@ export const InstituteRoleCandidatesPage = () => {
             <CardTitle>Criteria</CardTitle>
           </CardHeader>
           <CardContent>
-            <CriteriaSummary criteria={data.role.criteria} skills={skills.data ?? []} />
+            <CriteriaSummary criteria={data.role.criteria} skills={skills.data ?? []} courses={courses.data ?? []} />
           </CardContent>
         </Card>
 
@@ -226,6 +238,36 @@ export const InstituteRoleCandidatesPage = () => {
               <Alert tone="info" title={`Showing the first ${data.evaluationLimit.toLocaleString()} matches`}>
                 This institute has more students than one search can evaluate. Narrow the list with the search box.
               </Alert>
+            ) : null}
+
+            {data.candidates.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                  <Checkbox
+                    checked={pageAllSelected}
+                    onChange={(event) => togglePage(event.target.checked)}
+                    disabled={locked || !requestApproved || selectableOnPage.length === 0}
+                  />
+                  Select all {selectableOnPage.length} eligible on this page
+                </label>
+                <div className="flex flex-wrap items-center gap-1">
+                  {shortlistedIds.length > 0 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={locked || !requestApproved}
+                      onClick={() => setSelected([...new Set([...selected, ...shortlistedIds])])}
+                    >
+                      Select all {shortlistedIds.length} shortlisted
+                    </Button>
+                  ) : null}
+                  {selected.length > 0 ? (
+                    <Button variant="ghost" size="sm" onClick={() => setSelected([])}>
+                      Clear
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
             ) : null}
 
             {data.candidates.length === 0 ? (
@@ -298,7 +340,7 @@ export const InstituteRoleCandidatesPage = () => {
                           <p className="text-[12px] text-muted-foreground">{candidate.email}</p>
                           <p className="mt-1.5 text-[12px] text-foreground">
                             {candidate.undergrad
-                              ? `${candidate.undergrad.degree ?? '—'} · ${candidate.undergrad.branch ?? '—'} · ${scoreText(
+                              ? `${candidate.undergrad.courseName ?? 'Course not set'} · ${scoreText(
                                   candidate.undergrad.scoreType,
                                   candidate.undergrad.scoreValue,
                                   candidate.undergrad.scoreScale,

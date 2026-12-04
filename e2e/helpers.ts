@@ -37,6 +37,16 @@ export async function loginAsAdmin(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/institute$/);
 }
 
+/**
+ * Ends the session the way a person would. Clearing cookies alone can leave the
+ * app's cached identity in place for a moment, so the real sign-out is used
+ * whenever the shell is on screen.
+ */
 export async function signOut(page: Page): Promise<void> {
+  const button = page.getByRole('button', { name: 'Sign out' });
+  if ((await button.count()) > 0) {
+    await button.first().click();
+    await expect(page).toHaveURL(/\/login/);
+  }
   await page.context().clearCookies();
 }

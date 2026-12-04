@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 const links = [
   { to: '/register/institute', label: 'For institutes' },
   { to: '/register/recruiter', label: 'For recruiters' },
-  { to: '/onboarding', label: 'For students' },
+  { to: '/register/student', label: 'For students' },
 ];
 
 export const PublicLayout = ({ children }: { children: ReactNode }) => {

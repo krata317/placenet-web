@@ -119,6 +119,8 @@ describeDb('institute administration', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: institute.studentCode,
     });

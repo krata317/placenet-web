@@ -20,9 +20,9 @@ export const DialogContent = ({
     <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-foreground/50 backdrop-blur-[2px] data-[state=open]:animate-fade-in" />
     <DialogPrimitive.Content
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2',
+        'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto',
         'rounded-2xl border border-border bg-card p-6 shadow-lift focus:outline-none',
-        'data-[state=open]:animate-scale-in',
+        'data-[state=open]:animate-dialog-in',
         className,
       )}
     >

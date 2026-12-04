@@ -23,7 +23,7 @@ type TabValue = (typeof tabs)[number]['value'];
 const educationSections: { level: EducationLevel; title: string; description: string }[] = [
   { level: 'CLASS_10', title: 'Class 10', description: 'Board, year and result.' },
   { level: 'CLASS_12', title: 'Class 12', description: 'Board, stream, year and result.' },
-  { level: 'UNDERGRAD', title: 'Undergraduate', description: 'Degree, branch, institution and score.' },
+  { level: 'UNDERGRAD', title: 'Undergraduate', description: 'Course, institution and score.' },
   { level: 'POSTGRAD', title: 'Postgraduate', description: 'Only if you have a postgraduate qualification.' },
 ];
 

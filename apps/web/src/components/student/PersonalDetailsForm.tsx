@@ -20,6 +20,7 @@ type ProfileFormValues = {
   linkedin: string;
   github: string;
   portfolio: string;
+  resumeUrl: string;
   activeBacklogs: string;
 };
 
@@ -33,6 +34,7 @@ const toValues = (profile: StudentProfile): ProfileFormValues => ({
   linkedin: profile.linkedin ?? '',
   github: profile.github ?? '',
   portfolio: profile.portfolio ?? '',
+  resumeUrl: profile.resumeUrl ?? '',
   activeBacklogs: profile.activeBacklogs === null ? '' : String(profile.activeBacklogs),
 });
 
@@ -79,9 +81,17 @@ export const PersonalDetailsForm = ({ profile }: { profile: StudentProfile }) =>
         <Field label="Date of birth" htmlFor="dateOfBirth" error={errors.dateOfBirth?.message}>
           <Input id="dateOfBirth" type="date" {...register('dateOfBirth')} />
         </Field>
-        <Field label="Gender" htmlFor="gender" error={errors.gender?.message}>
+        <Field
+          label="Gender"
+          htmlFor="gender"
+          error={errors.gender?.message}
+          hint="Used to check eligibility for women-only roles."
+          required
+        >
           <Select id="gender" {...register('gender')}>
-            <option value="">Prefer not to say</option>
+            <option value="" disabled>
+              Select your gender
+            </option>
             <option value="MALE">Male</option>
             <option value="FEMALE">Female</option>
             <option value="OTHER">Other</option>
@@ -103,6 +113,16 @@ export const PersonalDetailsForm = ({ profile }: { profile: StudentProfile }) =>
         <h3 className="text-[13px] font-semibold text-foreground">Links</h3>
         <p className="text-[12px] text-muted-foreground">Where people can see your work.</p>
       </div>
+
+      <Field
+        label="Resume link"
+        htmlFor="resumeUrl"
+        error={errors.resumeUrl?.message}
+        hint="A link anyone can open — Google Drive, Dropbox or your own site. Share it so it needs no sign-in."
+        required
+      >
+        <Input id="resumeUrl" type="url" placeholder="https://drive.google.com/…" {...register('resumeUrl')} />
+      </Field>
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="LinkedIn" htmlFor="linkedin" error={errors.linkedin?.message}>

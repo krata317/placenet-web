@@ -69,14 +69,20 @@ export default {
           from: { opacity: '0' },
           to: { opacity: '1' },
         },
-        'scale-in': {
-          from: { opacity: '0', transform: 'scale(0.97)' },
-          to: { opacity: '1', transform: 'scale(1)' },
+        /*
+         * A dialog is centred with translate(-50%, -50%). A keyframe that only
+         * sets `scale()` would replace that transform and leave the panel's
+         * top-left corner at the centre of the screen, so the offset is part of
+         * every frame.
+         */
+        'dialog-in': {
+          from: { opacity: '0', transform: 'translate(-50%, -50%) scale(0.97)' },
+          to: { opacity: '1', transform: 'translate(-50%, -50%) scale(1)' },
         },
       },
       animation: {
         'fade-in': 'fade-in 200ms ease-out both',
-        'scale-in': 'scale-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'dialog-in': 'dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both',
       },
     },
   },

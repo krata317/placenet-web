@@ -149,6 +149,8 @@ describeDb('institute isolation and ownership', () => {
       rollNumber: uniqueRoll(),
       email: uniqueEmail('student'),
       password: 'StudentPass2026',
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: institute.studentCode,
     });
@@ -160,6 +162,8 @@ describeDb('institute isolation and ownership', () => {
       rollNumber: uniqueRoll(),
       email: uniqueEmail('student'),
       password: 'StudentPass2026',
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: newCode,
     });

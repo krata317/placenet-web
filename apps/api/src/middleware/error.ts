@@ -26,7 +26,8 @@ export const errorHandler = (error: unknown, req: Request, res: Response, next: 
     res.status(400).json({
       error: {
         code: 'VALIDATION_ERROR',
-        message: 'Some fields need your attention',
+        // Name the first real problem instead of a generic headline.
+        message: error.issues[0]?.message ?? 'Some fields need your attention',
         details: { fields: error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })) },
       },
     });

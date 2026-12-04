@@ -11,14 +11,14 @@ export interface RoleFormValues {
   undergradScoreType: string;
   minUndergradScore: string;
   undergradScoreScale: string;
-  allowedDegrees: string;
-  allowedBranches: string;
+  allowedCourseIds: string[];
   graduationYears: string;
   maxActiveBacklogs: string;
   minExperienceMonths: string;
   skillMode: 'ALL' | 'ANY';
   requiredSkillIds: string[];
   optionalSkillIds: string[];
+  femaleOnly: boolean;
 }
 
 export interface RequestFormValues {
@@ -40,14 +40,14 @@ export const emptyRole = (): RoleFormValues => ({
   undergradScoreType: '',
   minUndergradScore: '',
   undergradScoreScale: '',
-  allowedDegrees: '',
-  allowedBranches: '',
+  allowedCourseIds: [],
   graduationYears: '',
   maxActiveBacklogs: '',
   minExperienceMonths: '',
   skillMode: 'ALL',
   requiredSkillIds: [],
   optionalSkillIds: [],
+  femaleOnly: false,
 });
 
 export const emptyRequest = (): RequestFormValues => ({
@@ -62,14 +62,14 @@ const criteriaToValues = (criteria: JobCriteria): Omit<RoleFormValues, 'title' |
   undergradScoreType: criteria.undergradScoreType ?? '',
   minUndergradScore: numToText(criteria.minUndergradScore),
   undergradScoreScale: numToText(criteria.undergradScoreScale),
-  allowedDegrees: criteria.allowedDegrees.join(', '),
-  allowedBranches: criteria.allowedBranches.join(', '),
+  allowedCourseIds: [...criteria.allowedCourseIds],
   graduationYears: criteria.graduationYears.join(', '),
   maxActiveBacklogs: numToText(criteria.maxActiveBacklogs),
   minExperienceMonths: numToText(criteria.minExperienceMonths),
   skillMode: criteria.skillMode,
   requiredSkillIds: [...criteria.requiredSkillIds],
   optionalSkillIds: [...criteria.optionalSkillIds],
+  femaleOnly: criteria.femaleOnly,
 });
 
 export const requestToValues = (request: HiringRequest): RequestFormValues => ({
@@ -113,8 +113,7 @@ export const valuesToPayload = (values: RequestFormValues) => ({
       undergradScoreType: role.undergradScoreType === '' ? null : role.undergradScoreType,
       minUndergradScore: numberOrNull(role.minUndergradScore),
       undergradScoreScale: numberOrNull(role.undergradScoreScale),
-      allowedDegrees: splitList(role.allowedDegrees),
-      allowedBranches: splitList(role.allowedBranches),
+      allowedCourseIds: role.allowedCourseIds,
       graduationYears: splitList(role.graduationYears)
         .map((item) => Number(item))
         .filter((item) => Number.isFinite(item)),
@@ -123,6 +122,7 @@ export const valuesToPayload = (values: RequestFormValues) => ({
       skillMode: role.skillMode,
       requiredSkillIds: role.requiredSkillIds,
       optionalSkillIds: role.optionalSkillIds,
+      femaleOnly: role.femaleOnly,
     },
   })),
 });

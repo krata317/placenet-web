@@ -10,14 +10,13 @@ import { Field, Input, Select } from '@/components/ui/form';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { api, errorMessage } from '@/lib/api';
 import { applyFieldErrors, resolver } from '@/lib/form';
-import { profileQueryKey } from '@/hooks/useStudent';
+import { profileQueryKey, useCourseCatalogue } from '@/hooks/useStudent';
 import { scoreText } from '@/lib/utils';
 
 type EducationFormValues = {
   board: string;
   stream: string;
-  degree: string;
-  branch: string;
+  courseId: string;
   institution: string;
   passingYear: string;
   scoreType: 'PERCENTAGE' | 'CGPA';
@@ -35,8 +34,7 @@ const schemaFor = (level: EducationLevel): ZodTypeAny => {
 const toValues = (record: EducationRecord | null): EducationFormValues => ({
   board: record?.board ?? '',
   stream: record?.stream ?? '',
-  degree: record?.degree ?? '',
-  branch: record?.branch ?? '',
+  courseId: record?.courseId ?? '',
   institution: record?.institution ?? '',
   passingYear: record?.passingYear === null || record?.passingYear === undefined ? '' : String(record.passingYear),
   scoreType: record?.scoreType ?? 'PERCENTAGE',
@@ -48,6 +46,8 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
   const queryClient = useQueryClient();
   const isSchool = level === 'CLASS_10' || level === 'CLASS_12';
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const courses = useCourseCatalogue();
+  const courseList = courses.data ?? [];
 
   const {
     register,
@@ -77,8 +77,7 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
             scoreValue: values.scoreValue,
           }
         : {
-            degree: values.degree,
-            branch: values.branch,
+            courseId: values.courseId,
             institution: values.institution,
             passingYear: values.passingYear,
             scoreType: values.scoreType,
@@ -128,11 +127,34 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
       ) : (
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Degree" htmlFor={`${level}-degree`} error={errors.degree?.message} required>
-              <Input id={`${level}-degree`} placeholder="B.Tech, B.Sc, M.Tech…" {...register('degree')} />
-            </Field>
-            <Field label="Branch / specialisation" htmlFor={`${level}-branch`} error={errors.branch?.message} required>
-              <Input id={`${level}-branch`} placeholder="Computer Science…" {...register('branch')} />
+            <Field
+              label="Course"
+              htmlFor={`${level}-course`}
+              error={errors.courseId?.message}
+              hint="The courses your institute offers."
+              required
+            >
+              {courses.isLoading ? (
+                <div className="flex h-10 items-center gap-2 rounded-lg border border-input bg-card px-3.5 text-sm text-muted-foreground">
+                  <Spinner /> Loading courses
+                </div>
+              ) : courseList.length === 0 ? (
+                <Select id={`${level}-course`} disabled>
+                  <option value="">No courses added yet</option>
+                </Select>
+              ) : (
+                <Select id={`${level}-course`} {...register('courseId')}>
+                  <option value="" disabled>
+                    Choose your course
+                  </option>
+                  {courseList.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.name}
+                      {course.active ? '' : ' (no longer offered)'}
+                    </option>
+                  ))}
+                </Select>
+              )}
             </Field>
             <Field label="Institution" htmlFor={`${level}-institution`} error={errors.institution?.message} required>
               <Input id={`${level}-institution`} {...register('institution')} />
@@ -146,6 +168,12 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
               <Input id={`${level}-year`} type="number" min={1950} {...register('passingYear')} />
             </Field>
           </div>
+
+          {!courses.isLoading && courseList.length === 0 ? (
+            <Alert tone="warning" title="Your institute hasn't added any courses yet">
+              Ask your placement cell to add the courses it offers. You can save the rest of this section once they do.
+            </Alert>
+          ) : null}
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Score type" htmlFor={`${level}-type`} error={errors.scoreType?.message} required>

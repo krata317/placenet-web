@@ -1,8 +1,9 @@
 import type { FieldErrors, UseFormRegister, UseFormSetValue, UseFormWatch } from 'react-hook-form';
 import { Trash2 } from 'lucide-react';
-import type { SkillSummary } from '@placenet/shared';
+import type { CourseSummary, SkillSummary } from '@placenet/shared';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select, Textarea } from '@/components/ui/form';
+import { Checkbox, Field, Input, Select, Textarea } from '@/components/ui/form';
+import { CoursePicker } from '@/components/recruiter/CoursePicker';
 import { SkillPicker } from '@/components/recruiter/SkillPicker';
 import type { RequestFormValues } from '@/pages/recruiter/requestForm';
 
@@ -13,6 +14,7 @@ export const RoleFields = ({
   watch,
   setValue,
   skills,
+  courses,
   onRemove,
   canRemove,
   instituteSelected,
@@ -23,6 +25,7 @@ export const RoleFields = ({
   watch: UseFormWatch<RequestFormValues>;
   setValue: UseFormSetValue<RequestFormValues>;
   skills: SkillSummary[];
+  courses: CourseSummary[];
   onRemove: () => void;
   canRemove: boolean;
   instituteSelected: boolean;
@@ -33,6 +36,8 @@ export const RoleFields = ({
   const requiredSkillIds = watch(`${base}.requiredSkillIds`) ?? [];
   const optionalSkillIds = watch(`${base}.optionalSkillIds`) ?? [];
   const skillMode = watch(`${base}.skillMode`);
+  const allowedCourseIds = watch(`${base}.allowedCourseIds`) ?? [];
+  const femaleOnly = watch(`${base}.femaleOnly`) ?? false;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
@@ -109,6 +114,20 @@ export const RoleFields = ({
           <p className="text-[12px] text-muted-foreground">Leave anything blank to skip it.</p>
         </div>
 
+        <label className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3">
+          <Checkbox
+            className="mt-0.5"
+            checked={femaleOnly}
+            onChange={(event) => setValue(`${base}.femaleOnly`, event.target.checked, { shouldDirty: true })}
+          />
+          <span>
+            <span className="block text-[13px] font-medium text-foreground">Invite female applicants only</span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted-foreground">
+              Only students who recorded their gender as female will be eligible for this role.
+            </span>
+          </span>
+        </label>
+
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Class 10 minimum (%)" htmlFor={`${base}-c10`} error={roleErrors?.minClass10Percentage?.message}>
             <Input id={`${base}-c10`} type="number" min={0} max={100} step="0.01" {...register(`${base}.minClass10Percentage`)} />
@@ -151,12 +170,6 @@ export const RoleFields = ({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Degrees" htmlFor={`${base}-degrees`} error={roleErrors?.allowedDegrees?.message} hint="Comma separated">
-            <Input id={`${base}-degrees`} placeholder="B.Tech, B.E" {...register(`${base}.allowedDegrees`)} />
-          </Field>
-          <Field label="Branches" htmlFor={`${base}-branches`} error={roleErrors?.allowedBranches?.message} hint="Comma separated">
-            <Input id={`${base}-branches`} placeholder="Computer Science, Information Technology" {...register(`${base}.allowedBranches`)} />
-          </Field>
           <Field label="Graduation years" htmlFor={`${base}-years`} error={roleErrors?.graduationYears?.message} hint="Comma separated">
             <Input id={`${base}-years`} placeholder="2026, 2027" {...register(`${base}.graduationYears`)} />
           </Field>
@@ -168,6 +181,19 @@ export const RoleFields = ({
           >
             <Input id={`${base}-experience`} type="number" min={0} max={600} {...register(`${base}.minExperienceMonths`)} />
           </Field>
+        </div>
+
+        <div className="space-y-2.5">
+          <div>
+            <h4 className="text-[13px] font-semibold text-foreground">Courses</h4>
+            <p className="text-[12px] text-muted-foreground">Pick from this institute's course list.</p>
+          </div>
+          <CoursePicker
+            courses={courses}
+            selected={allowedCourseIds}
+            instituteSelected={instituteSelected}
+            onChange={(next) => setValue(`${base}.allowedCourseIds`, next, { shouldDirty: true })}
+          />
         </div>
 
         <div className="border-t border-border/60 pt-5">

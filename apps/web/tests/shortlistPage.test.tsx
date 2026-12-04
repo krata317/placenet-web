@@ -26,8 +26,7 @@ const candidate = (overrides: Partial<CandidateEvaluation> = {}): CandidateEvalu
   missingSkills: [],
   reasons: [],
   undergrad: {
-    degree: 'B.Tech',
-    branch: 'CSE',
+    courseName: 'B.Tech Computer Science',
     institution: 'Example Institute',
     passingYear: 2027,
     scoreType: 'CGPA',
@@ -95,6 +94,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('@/hooks/useStudent', () => ({
   useSkillCatalogue: () => ({ data: [], isLoading: false }),
+  useCourseCatalogue: () => ({ data: [], isLoading: false }),
 }));
 
 const { InstituteRoleCandidatesPage } = await import('@/pages/institute/InstituteRoleCandidatesPage');

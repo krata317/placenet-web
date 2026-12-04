@@ -35,11 +35,13 @@ const rolePayload = (skillIds: string[], overrides: Record<string, unknown> = {}
 async function completeProfile(
   student: Awaited<ReturnType<typeof createStudentFixture>>,
   skillIds: string[],
-  options: { class12?: number | null; cgpa?: number; backlogs?: number | null } = {},
+  options: { class12?: number | null; cgpa?: number; backlogs?: number | null; courseId?: string } = {},
 ) {
   await student.client.put('/api/student/me/profile', {
     fullName: 'Asha Verma',
     dateOfBirth: '2004-05-12',
+    gender: 'FEMALE',
+    resumeUrl: 'https://example.com/resume.pdf',
     phone: '9876500001',
     city: 'Bengaluru',
     state: 'Karnataka',
@@ -55,8 +57,7 @@ async function completeProfile(
     });
   }
   await student.client.put('/api/student/me/education/UNDERGRAD', {
-    degree: 'B.Tech',
-    branch: 'Computer Science',
+    courseId: options.courseId,
     institution: 'Northfield Institute of Technology',
     passingYear: 2026,
     scoreType: 'CGPA',
@@ -86,17 +87,21 @@ async function buildPipeline(): Promise<Pipeline> {
   expect(skill.status).toBe(201);
   const skillId = skill.body.skill.id as string;
 
+  const course = await institute.client.post('/api/institute/courses', { name: 'B.Tech Computer Science' });
+  expect(course.status).toBe(201);
+  const courseId = course.body.course.id as string;
+
   const student = await createStudentFixture(institute, 'Asha Verma');
-  await completeProfile(student, [skillId]);
+  await completeProfile(student, [skillId], { courseId });
 
   const weakStudent = await createStudentFixture(institute, 'Rohit Sharma');
-  await completeProfile(weakStudent, [skillId], { class12: null, cgpa: 6.1 });
+  await completeProfile(weakStudent, [skillId], { class12: null, cgpa: 6.1, courseId });
 
   const created = await recruiter.client.post('/api/recruiter/requests', {
     instituteId: institute.instituteId,
     title: 'Graduate hiring drive',
     assessmentInstructions: 'Complete the online assessment within 48 hours.',
-    roles: [rolePayload([skillId])],
+    roles: [rolePayload([skillId], { allowedCourseIds: [courseId], femaleOnly: true })],
     submit: true,
   });
   expect(created.status).toBe(201);

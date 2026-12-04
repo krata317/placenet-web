@@ -49,6 +49,8 @@ describeDb('authentication and access control', () => {
       rollNumber: uniqueRoll(),
       email: uniqueEmail('student'),
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: northfield.instituteId,
       studentCode: lakeside.studentCode,
     });
@@ -64,6 +66,8 @@ describeDb('authentication and access control', () => {
       rollNumber: uniqueRoll(),
       email: uniqueEmail('student'),
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: 'ins_missing',
       studentCode: 'A'.repeat(32),
     });
@@ -102,6 +106,8 @@ describeDb('authentication and access control', () => {
       rollNumber: uniqueRoll(),
       email: first.email,
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: institute.studentCode,
     });
@@ -281,6 +287,25 @@ describeDb('authentication and access control', () => {
 
     const again = await student.client.get('/api/auth/me');
     expect(again.status).toBe(401);
+  });
+
+  it('slides the session forward on every request instead of ending it at a fixed time', async () => {
+    const institute = await createInstituteFixture();
+    const student = await createStudentFixture(institute);
+
+    // Pretend the session has been idle almost to its deadline.
+    await writeQuery('MATCH (s:Session {userId: $userId}) SET s.expiresAt = $soon', {
+      userId: student.studentId,
+      soon: new Date(Date.now() + 2000).toISOString(),
+    });
+
+    const response = await student.client.get('/api/auth/me');
+    expect(response.status).toBe(200);
+
+    // One request pushed the deadline back to the full idle window.
+    const refreshed = await sessionExpiry(student.studentId);
+    expect(refreshed).toBeTruthy();
+    expect(minutesFromNow(refreshed as string)).toBeGreaterThan(9);
   });
 
   it('signs out existing sessions when a password is reset', async () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bell, Briefcase, GraduationCap, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bell, Briefcase, ExternalLink, GraduationCap, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import type { DeletionScheduleResult, InstituteStudentDetail } from '@placenet/shared';
 import { DELETION_GRACE_DAYS } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -180,7 +180,18 @@ export const InstituteStudentDetailPage = () => {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {profile.resumeUrl ? (
+            <a
+              href={profile.resumeUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[13px] font-medium text-foreground shadow-xs transition-colors hover:bg-accent"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Resume
+            </a>
+          ) : null}
           <Badge variant="outline">Joined {formatDate(profile.createdAt)}</Badge>
         </div>
       </div>
@@ -233,7 +244,7 @@ export const InstituteStudentDetailPage = () => {
                 <EmptyState icon={<GraduationCap className="h-5 w-5" />} title="No academic details yet" />
               </div>
             ) : (
-              <TableWrap className="rounded-none border-0 shadow-none">
+              <TableWrap className="rounded-t-none rounded-b-2xl border-0 shadow-none">
                 <Table>
                   <THead>
                     <TR>
@@ -249,7 +260,7 @@ export const InstituteStudentDetailPage = () => {
                       <TR key={record.id}>
                         <TD className="font-medium">{levelLabel[record.level] ?? record.level}</TD>
                         <TD>{record.institution ?? record.board ?? '—'}</TD>
-                        <TD>{record.degree ? `${record.degree}${record.branch ? ` — ${record.branch}` : ''}` : record.stream ?? '—'}</TD>
+                        <TD>{record.courseName ?? record.stream ?? '—'}</TD>
                         <TD className="tabular-nums">{record.passingYear ?? '—'}</TD>
                         <TD className="tabular-nums">{scoreText(record.scoreType, record.scoreValue, record.scoreScale)}</TD>
                       </TR>
@@ -348,7 +359,7 @@ export const InstituteStudentDetailPage = () => {
               <EmptyState title="Not shortlisted yet" description="This student hasn't been included in a shortlist so far." />
             </div>
           ) : (
-            <TableWrap className="rounded-none border-0 shadow-none">
+            <TableWrap className="rounded-t-none rounded-b-2xl border-0 shadow-none">
               <Table>
                 <THead>
                   <TR>

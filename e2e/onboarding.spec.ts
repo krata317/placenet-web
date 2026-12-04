@@ -28,8 +28,10 @@ test.describe('student onboarding and removal', () => {
     await page.selectOption('#instituteId', { index: 1 });
     await page.fill('#studentCode', STUDENT_CODE);
     await page.fill('#fullName', 'E2E Student');
+    await page.selectOption('#gender', 'FEMALE');
     await page.fill('#rollNumber', roll);
     await page.fill('#email', email);
+    await page.fill('#resumeUrl', 'https://example.com/e2e-resume.pdf');
     await page.fill('#password', STUDENT_PASSWORD);
     await page.fill('#confirmPassword', STUDENT_PASSWORD);
     await page.getByRole('button', { name: /send request/i }).click();

@@ -29,6 +29,13 @@ export const InstituteDashboardPage = () => {
 
   const setupSteps = [
     {
+      title: 'Add your courses',
+      body: 'Students pick one course from this list, and recruiters filter by it.',
+      done: data.courses > 0,
+      to: '/institute/courses',
+      cta: 'Manage courses',
+    },
+    {
       title: 'Add your skills',
       body: 'Create the list students pick from and recruiters search against.',
       done: data.skills > 0,

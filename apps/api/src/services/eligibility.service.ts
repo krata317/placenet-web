@@ -3,6 +3,7 @@ import type {
   EducationRecord,
   EligibilityCheck,
   ExperienceRecord,
+  Gender,
   JobCriteria,
   ScoreType,
 } from '@placenet/shared';
@@ -12,6 +13,7 @@ export interface EvaluationProfile {
   id: string;
   fullName: string;
   email: string;
+  gender: Gender | null;
   activeBacklogs: number | null;
   education: EducationRecord[];
   experiences: ExperienceRecord[];
@@ -20,8 +22,6 @@ export interface EvaluationProfile {
 
 const findEducation = (education: EducationRecord[], level: EducationRecord['level']): EducationRecord | null =>
   education.find((item) => item.level === level) ?? null;
-
-const normalize = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase();
 
 const formatScore = (type: ScoreType | null, value: number | null, scale: number | null): string => {
   if (value === null) return 'Not provided';
@@ -70,6 +70,7 @@ export function evaluateCandidate(
   student: EvaluationProfile,
   criteria: JobCriteria,
   skillNames: Map<string, string>,
+  courseNames: Map<string, string> = new Map(),
 ): CandidateEvaluation {
   const checks: EligibilityCheck[] = [];
   const class10 = findEducation(student.education, 'CLASS_10');
@@ -155,35 +156,36 @@ export function evaluateCandidate(
     }
   }
 
-  if (criteria.allowedDegrees.length === 0) {
-    checks.push(skipped('degree', 'Degree'));
+  if (criteria.allowedCourseIds.length === 0) {
+    checks.push(skipped('course', 'Course'));
   } else {
-    const requirement = `One of: ${criteria.allowedDegrees.join(', ')}`;
-    if (!undergrad || !undergrad.degree) {
-      checks.push(missing('degree', 'Degree', requirement, 'Not provided', 'Add your undergraduate degree to your profile to be considered.'));
+    const requirement = `One of: ${criteria.allowedCourseIds.map((id) => courseNames.get(id) ?? id).join(', ')}`;
+    if (!undergrad || !undergrad.courseId) {
+      checks.push(
+        missing('course', 'Course', requirement, 'Not provided', 'Add your course to your profile to be considered.'),
+      );
     } else {
-      const allowed = criteria.allowedDegrees.map(normalize);
-      if (allowed.includes(normalize(undergrad.degree))) {
-        checks.push(pass('degree', 'Degree', requirement, undergrad.degree));
+      const observed = undergrad.courseName ?? courseNames.get(undergrad.courseId) ?? 'Unknown course';
+      if (criteria.allowedCourseIds.includes(undergrad.courseId)) {
+        checks.push(pass('course', 'Course', requirement, observed));
       } else {
-        checks.push(fail('degree', 'Degree', requirement, undergrad.degree, `Your degree (${undergrad.degree}) is not in the list of eligible degrees.`));
+        checks.push(fail('course', 'Course', requirement, observed, `Your course (${observed}) is not in the list of eligible courses.`));
       }
     }
   }
 
-  if (criteria.allowedBranches.length === 0) {
-    checks.push(skipped('branch', 'Branch'));
+  if (!criteria.femaleOnly) {
+    checks.push(skipped('gender', 'Gender'));
   } else {
-    const requirement = `One of: ${criteria.allowedBranches.join(', ')}`;
-    if (!undergrad || !undergrad.branch) {
-      checks.push(missing('branch', 'Branch', requirement, 'Not provided', 'Add your undergraduate branch to your profile to be considered.'));
+    const requirement = 'Female applicants only';
+    if (student.gender === null) {
+      checks.push(
+        missing('gender', 'Gender', requirement, 'Not provided', 'Add your gender to your profile to be considered.'),
+      );
+    } else if (student.gender === 'FEMALE') {
+      checks.push(pass('gender', 'Gender', requirement, 'Female'));
     } else {
-      const allowed = criteria.allowedBranches.map(normalize);
-      if (allowed.includes(normalize(undergrad.branch))) {
-        checks.push(pass('branch', 'Branch', requirement, undergrad.branch));
-      } else {
-        checks.push(fail('branch', 'Branch', requirement, undergrad.branch, `Your branch (${undergrad.branch}) is not in the list of eligible branches.`));
-      }
+      checks.push(fail('gender', 'Gender', requirement, 'Not female', 'This role invites female applicants only.'));
     }
   }
 
@@ -291,8 +293,7 @@ export function evaluateCandidate(
     reasons,
     undergrad: undergrad
       ? {
-          degree: undergrad.degree,
-          branch: undergrad.branch,
+          courseName: undergrad.courseName ?? (undergrad.courseId ? courseNames.get(undergrad.courseId) ?? null : null),
           institution: undergrad.institution,
           passingYear: undergrad.passingYear,
           scoreType: undergrad.scoreType,
@@ -311,3 +312,6 @@ export function evaluateCandidate(
 
 export const buildSkillNameMap = (skills: { id: string; name: string }[]): Map<string, string> =>
   new Map(skills.map((skill) => [skill.id, skill.name]));
+
+export const buildCourseNameMap = (courses: { id: string; name: string }[]): Map<string, string> =>
+  new Map(courses.map((course) => [course.id, course.name]));

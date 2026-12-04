@@ -65,6 +65,8 @@ export const authService = {
     rollNumber: string;
     email: string;
     password: string;
+    gender: string;
+    resumeUrl: string;
     instituteId: string;
     studentCode: string;
   }): Promise<OnboardingSubmitResult> {
@@ -108,6 +110,8 @@ export const authService = {
       rollNumber: input.rollNumber.trim(),
       rollNumberKey: key,
       passwordHash: await hashPassword(input.password),
+      gender: input.gender,
+      resumeUrl: input.resumeUrl,
       expiresAt,
     });
 

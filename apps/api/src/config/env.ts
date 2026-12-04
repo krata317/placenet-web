@@ -65,7 +65,7 @@ const envSchema = z
     SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
     SESSION_COOKIE_NAME: z.string().trim().min(1).default('placenet.sid'),
     // How long a normal sign-in lasts before the user must sign in again.
-    SESSION_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(10),
+    SESSION_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
     // How long a "Remember me" sign-in lasts.
     SESSION_REMEMBER_DAYS: z.coerce.number().int().min(1).max(30).default(7),
     COOKIE_SECURE: boolFromEnv(false),

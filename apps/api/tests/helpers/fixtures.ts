@@ -117,7 +117,7 @@ export const uniqueRoll = (): string => `R${Date.now().toString(36).toUpperCase(
 /** Files a join request through the real HTTP flow. No account exists yet. */
 export async function submitOnboarding(
   institute: InstituteFixture,
-  options: { email?: string; fullName?: string; rollNumber?: string; password?: string } = {},
+  options: { email?: string; fullName?: string; rollNumber?: string; password?: string; gender?: 'MALE' | 'FEMALE' } = {},
 ) {
   const email = options.email ?? uniqueEmail('student');
   const rollNumber = options.rollNumber ?? uniqueRoll();
@@ -127,6 +127,8 @@ export async function submitOnboarding(
     rollNumber,
     email,
     password: options.password ?? STUDENT_PASSWORD,
+    gender: options.gender ?? 'FEMALE',
+    resumeUrl: 'https://example.com/resume.pdf',
     instituteId: institute.instituteId,
     studentCode: institute.studentCode,
   });

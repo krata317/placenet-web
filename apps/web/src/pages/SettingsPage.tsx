@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Building2, Eye, KeyRound, ShieldAlert, Trash2 } from 'lucide-react';
+import { ArrowRight, Building2, Eye, EyeOff, KeyRound, ShieldAlert, Trash2 } from 'lucide-react';
 import type { BannedEmail, InstituteSettings, StudentCodeResult, StudentCodeReveal } from '@placenet/shared';
 import { Alert, LoadingState, PageHeader, Spinner } from '@/components/ui/feedback';
 import { Avatar } from '@/components/ui/avatar';
@@ -137,6 +137,14 @@ export const SettingsPage = () => {
     },
   });
 
+  const visibleCode = code ?? revealed;
+  const hideCode = () => {
+    setCode(null);
+    setRevealed(null);
+    setRevealMissing(false);
+    reveal.reset();
+  };
+
   const saveInstitute = useMutation({
     mutationFn: () =>
       api.put('/institute/settings', {
@@ -263,16 +271,16 @@ export const SettingsPage = () => {
                 Students use this code to join your institute. Keep it somewhere safe — only administrators can see it.
               </p>
 
-              {code ?? revealed ? (
+              {visibleCode ? (
                 <div className="rounded-xl border border-border bg-muted/30 p-4">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                     {code ? 'New code' : 'Current code'}
                   </p>
                   <div className="mt-2 flex items-center gap-3">
                     <code className="flex-1 break-all font-mono text-[13px] leading-relaxed text-foreground">
-                      {code ?? revealed}
+                      {visibleCode}
                     </code>
-                    <CopyButton value={(code ?? revealed) as string} />
+                    <CopyButton value={visibleCode} />
                   </div>
                 </div>
               ) : revealMissing ? (
@@ -291,11 +299,17 @@ export const SettingsPage = () => {
               <div className="flex flex-wrap items-center gap-3">
                 <Button
                   variant="outline"
-                  onClick={() => reveal.mutate()}
+                  onClick={() => (visibleCode ? hideCode() : reveal.mutate())}
                   disabled={reveal.isPending || rotate.isPending}
                 >
-                  {reveal.isPending ? <Spinner /> : <Eye className="h-4 w-4" />}
-                  Show current code
+                  {reveal.isPending ? (
+                    <Spinner />
+                  ) : visibleCode ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                  {visibleCode ? 'Hide code' : 'Show current code'}
                 </Button>
                 <Button variant="outline" onClick={() => setConfirmRotate(true)} disabled={rotate.isPending}>
                   {rotate.isPending ? <Spinner /> : <KeyRound className="h-4 w-4" />}

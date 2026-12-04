@@ -2,8 +2,9 @@ import type { CandidateListResult, ShortlistStatus } from '@placenet/shared';
 import { requestRepository } from '../repositories/request.repository';
 import { studentRepository } from '../repositories/student.repository';
 import { skillRepository } from '../repositories/skill.repository';
+import { courseRepository } from '../repositories/course.repository';
 import { shortlistRepository } from '../repositories/shortlist.repository';
-import { buildSkillNameMap, evaluateCandidate } from './eligibility.service';
+import { buildCourseNameMap, buildSkillNameMap, evaluateCandidate } from './eligibility.service';
 import { getEvaluationRows } from '../lib/evaluationCache';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { emailService } from './email.service';
@@ -50,8 +51,9 @@ export const shortlistService = {
     options: { eligibleOnly: boolean; q: string; page: number; pageSize: number },
   ): Promise<CandidateListResult> {
     const context = await this.getRoleContext(roleId, instituteId);
-    const [skills, allStudents, shortlist] = await Promise.all([
+    const [skills, courses, allStudents, shortlist] = await Promise.all([
       skillRepository.list(instituteId, { q: '', activeOnly: false }),
+      courseRepository.list(instituteId, { q: '', activeOnly: false }),
       getEvaluationRows(instituteId, () => studentRepository.listForEvaluation(instituteId, EVALUATION_LIMIT + 1)),
       shortlistRepository.listForRole(roleId, instituteId),
     ]);
@@ -72,10 +74,11 @@ export const shortlistService = {
     const evaluated = truncated ? matched.slice(0, EVALUATION_LIMIT) : matched;
 
     const nameMap = buildSkillNameMap(skills);
+    const courseMap = buildCourseNameMap(courses);
     const shortlistMap = new Map<string, ShortlistStatus>(shortlist.map((entry) => [entry.studentId, entry.status as ShortlistStatus]));
 
     const evaluations = evaluated.map((student) => {
-      const evaluation = evaluateCandidate(student, context.role.criteria, nameMap);
+      const evaluation = evaluateCandidate(student, context.role.criteria, nameMap, courseMap);
       return { ...evaluation, shortlistStatus: shortlistMap.get(student.id) ?? null };
     });
 
@@ -147,12 +150,15 @@ export const shortlistService = {
       throw badRequest('Select at least one student to notify');
     }
 
-    const [skills, students] = await Promise.all([
+    const [skills, courses, students] = await Promise.all([
       skillRepository.list(input.instituteId, { q: '', activeOnly: false }),
+      courseRepository.list(input.instituteId, { q: '', activeOnly: false }),
       getEvaluationRows(input.instituteId, () =>
         studentRepository.listForEvaluation(input.instituteId, EVALUATION_LIMIT + 1),
-      ),    ]);
+      ),
+    ]);
     const nameMap = buildSkillNameMap(skills);
+    const courseMap = buildCourseNameMap(courses);
     const byId = new Map(students.map((student) => [student.id, student]));
 
     const missingStudents = unique.filter((id) => !byId.has(id));
@@ -161,7 +167,7 @@ export const shortlistService = {
     }
 
     const ineligible = unique
-      .map((id) => evaluateCandidate(byId.get(id) as (typeof students)[number], context.role.criteria, nameMap))
+      .map((id) => evaluateCandidate(byId.get(id) as (typeof students)[number], context.role.criteria, nameMap, courseMap))
       .filter((evaluation) => !evaluation.eligible)
       .map((evaluation) => ({ studentId: evaluation.studentId, fullName: evaluation.fullName, reasons: evaluation.reasons }));
 

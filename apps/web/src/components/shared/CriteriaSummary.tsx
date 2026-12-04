@@ -1,9 +1,10 @@
-import type { JobCriteria, SkillSummary } from '@placenet/shared';
+import type { CourseSummary, JobCriteria, SkillSummary } from '@placenet/shared';
 import { employmentTypeLabel, formatMonths } from '@/lib/utils';
 
-const rows = (criteria: JobCriteria, nameOf: (id: string) => string) => {
+const rows = (criteria: JobCriteria, skillNameOf: (id: string) => string, courseNameOf: (id: string) => string) => {
   const list: { label: string; value: string }[] = [];
 
+  if (criteria.femaleOnly) list.push({ label: 'Applicants', value: 'Female applicants only' });
   if (criteria.minClass10Percentage !== null) list.push({ label: 'Class 10', value: `${criteria.minClass10Percentage}%` });
   if (criteria.minClass12Percentage !== null) list.push({ label: 'Class 12', value: `${criteria.minClass12Percentage}%` });
   if (criteria.undergradScoreType !== null && criteria.minUndergradScore !== null) {
@@ -15,26 +16,36 @@ const rows = (criteria: JobCriteria, nameOf: (id: string) => string) => {
           : `${criteria.minUndergradScore}%`,
     });
   }
-  if (criteria.allowedDegrees.length > 0) list.push({ label: 'Degrees', value: criteria.allowedDegrees.join(', ') });
-  if (criteria.allowedBranches.length > 0) list.push({ label: 'Branches', value: criteria.allowedBranches.join(', ') });
+  if (criteria.allowedCourseIds.length > 0) {
+    list.push({ label: 'Courses', value: criteria.allowedCourseIds.map(courseNameOf).join(', ') });
+  }
   if (criteria.graduationYears.length > 0) list.push({ label: 'Graduation year', value: criteria.graduationYears.join(', ') });
   if (criteria.maxActiveBacklogs !== null) list.push({ label: 'Backlogs allowed', value: String(criteria.maxActiveBacklogs) });
   if (criteria.minExperienceMonths !== null) list.push({ label: 'Experience', value: formatMonths(criteria.minExperienceMonths) });
   if (criteria.requiredSkillIds.length > 0) {
     list.push({
       label: criteria.skillMode === 'ALL' ? 'Skills required' : 'Skills, any one',
-      value: criteria.requiredSkillIds.map(nameOf).join(', '),
+      value: criteria.requiredSkillIds.map(skillNameOf).join(', '),
     });
   }
   if (criteria.optionalSkillIds.length > 0) {
-    list.push({ label: 'Preferred skills', value: criteria.optionalSkillIds.map(nameOf).join(', ') });
+    list.push({ label: 'Preferred skills', value: criteria.optionalSkillIds.map(skillNameOf).join(', ') });
   }
   return list;
 };
 
-export const CriteriaSummary = ({ criteria, skills }: { criteria: JobCriteria; skills: SkillSummary[] }) => {
-  const nameOf = (id: string) => skills.find((skill) => skill.id === id)?.name ?? 'Unknown skill';
-  const items = rows(criteria, nameOf);
+export const CriteriaSummary = ({
+  criteria,
+  skills,
+  courses,
+}: {
+  criteria: JobCriteria;
+  skills: SkillSummary[];
+  courses: CourseSummary[];
+}) => {
+  const skillNameOf = (id: string) => skills.find((skill) => skill.id === id)?.name ?? 'Unknown skill';
+  const courseNameOf = (id: string) => courses.find((course) => course.id === id)?.name ?? 'Unknown course';
+  const items = rows(criteria, skillNameOf, courseNameOf);
 
   if (items.length === 0) {
     return (

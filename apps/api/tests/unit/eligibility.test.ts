@@ -7,8 +7,8 @@ const education = (overrides: Partial<EducationRecord> & Pick<EducationRecord, '
   id: `edu_${overrides.level}`,
   board: null,
   stream: null,
-  degree: null,
-  branch: null,
+  courseId: null,
+  courseName: null,
   institution: null,
   passingYear: null,
   scoreType: 'PERCENTAGE' as ScoreType,
@@ -31,6 +31,7 @@ const student = (overrides: Partial<EvaluationProfile> = {}): EvaluationProfile 
   id: 'stu_1',
   fullName: 'Asha Verma',
   email: 'asha@example.edu',
+  gender: 'FEMALE',
   activeBacklogs: 0,
   education: [],
   experiences: [],
@@ -64,8 +65,8 @@ describe('evaluateCandidate — baseline behaviour', () => {
       'class10',
       'class12',
       'undergradScore',
-      'degree',
-      'branch',
+      'course',
+      'gender',
       'graduationYear',
       'backlogs',
       'experience',
@@ -95,9 +96,9 @@ describe('evaluateCandidate — missing data never auto-qualifies', () => {
   });
 
   it('reports MISSING when the undergraduate record is missing entirely', () => {
-    const result = evaluateCandidate(student(), criteria({ allowedDegrees: ['B.Tech'] }), new Map());
+    const result = evaluateCandidate(student(), criteria({ allowedCourseIds: ['crs_cs'] }), new Map());
 
-    expect(checkFor(result, 'degree').status).toBe('MISSING');
+    expect(checkFor(result, 'course').status).toBe('MISSING');
     expect(result.eligible).toBe(false);
   });
 
@@ -196,27 +197,63 @@ describe('evaluateCandidate — no cross-unit score comparison', () => {
 });
 
 describe('evaluateCandidate — categorical criteria', () => {
-  it('matches degrees and branches case-insensitively', () => {
+  const courses = new Map([
+    ['crs_cs', 'B.Tech Computer Science'],
+    ['crs_it', 'B.Tech Information Technology'],
+  ]);
+
+  it('passes a course that is on the allowed list', () => {
     const result = evaluateCandidate(
-      student({ education: [education({ level: 'UNDERGRAD', degree: 'b.tech', branch: 'Computer Science' })] }),
-      criteria({ allowedDegrees: ['B.Tech'], allowedBranches: ['computer science'] }),
+      student({ education: [education({ level: 'UNDERGRAD', courseId: 'crs_cs', courseName: 'B.Tech Computer Science' })] }),
+      criteria({ allowedCourseIds: ['crs_cs', 'crs_it'] }),
       new Map(),
+      courses,
     );
 
-    expect(checkFor(result, 'degree').status).toBe('PASS');
-    expect(checkFor(result, 'branch').status).toBe('PASS');
+    expect(checkFor(result, 'course').status).toBe('PASS');
   });
 
-  it('fails a degree that is not on the allowed list', () => {
+  it('fails a course that is not on the allowed list', () => {
     const result = evaluateCandidate(
-      student({ education: [education({ level: 'UNDERGRAD', degree: 'B.Com' })] }),
-      criteria({ allowedDegrees: ['B.Tech'] }),
+      student({ education: [education({ level: 'UNDERGRAD', courseId: 'crs_mech', courseName: 'B.Tech Mechanical' })] }),
+      criteria({ allowedCourseIds: ['crs_cs'] }),
       new Map(),
+      courses,
     );
 
-    const check = checkFor(result, 'degree');
+    const check = checkFor(result, 'course');
     expect(check.status).toBe('FAIL');
-    expect(check.detail).toContain('B.Com');
+    expect(check.detail).toContain('B.Tech Mechanical');
+  });
+
+  it('treats a missing course as MISSING rather than eligible', () => {
+    const result = evaluateCandidate(
+      student({ education: [education({ level: 'UNDERGRAD', courseId: null })] }),
+      criteria({ allowedCourseIds: ['crs_cs'] }),
+      new Map(),
+      courses,
+    );
+
+    expect(checkFor(result, 'course').status).toBe('MISSING');
+    expect(result.eligible).toBe(false);
+  });
+
+  it('accepts only female students when the role is women-only', () => {
+    const female = evaluateCandidate(student({ gender: 'FEMALE' }), criteria({ femaleOnly: true }), new Map());
+    const male = evaluateCandidate(student({ gender: 'MALE' }), criteria({ femaleOnly: true }), new Map());
+    const unknown = evaluateCandidate(student({ gender: null }), criteria({ femaleOnly: true }), new Map());
+
+    expect(checkFor(female, 'gender').status).toBe('PASS');
+    expect(female.eligible).toBe(true);
+    expect(checkFor(male, 'gender').status).toBe('FAIL');
+    expect(male.eligible).toBe(false);
+    expect(checkFor(unknown, 'gender').status).toBe('MISSING');
+  });
+
+  it('ignores gender when the role is open to everyone', () => {
+    const result = evaluateCandidate(student({ gender: 'MALE' }), criteria(), new Map());
+    expect(checkFor(result, 'gender').status).toBe('SKIPPED');
+    expect(result.eligible).toBe(true);
   });
 
   it('accepts a graduation year inside the allowed list and rejects one outside it', () => {
@@ -340,7 +377,7 @@ describe('evaluateCandidate — explainability', () => {
         activeBacklogs: 2,
         education: [
           education({ level: 'CLASS_10', scoreValue: 80 }),
-          education({ level: 'UNDERGRAD', degree: 'B.Tech', branch: 'IT', passingYear: 2026, scoreValue: 7.5, scoreScale: 10, scoreType: 'CGPA' }),
+          education({ level: 'UNDERGRAD', courseId: 'crs_cs', courseName: 'B.Tech CS', passingYear: 2026, scoreValue: 7.5, scoreScale: 10, scoreType: 'CGPA' }),
         ],
       }),
       criteria({ minClass10Percentage: 60, maxActiveBacklogs: 0, graduationYears: [2025] }),

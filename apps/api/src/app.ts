@@ -12,6 +12,7 @@ import { studentRouter } from './routes/student.routes';
 import { recruiterRouter } from './routes/recruiter.routes';
 import { instituteRouter, institutePublicRouter } from './routes/institute.routes';
 import { skillRouter } from './routes/skill.routes';
+import { courseRouter } from './routes/course.routes';
 import { settingsRouter } from './routes/settings.routes';
 import { verifyConnectivity } from './db/neo4j';
 
@@ -64,9 +65,11 @@ export function createApp() {
       secret: env.SESSION_SECRET,
       resave: false,
       saveUninitialized: false,
-      // Not rolling: the expiry set at sign-in is final, so "Remember me" is a
-      // real 7-day limit and a normal sign-in really ends after 10 minutes.
-      rolling: false,
+      // Sliding expiry: every response re-sends the cookie with a fresh
+      // deadline and the store pushes the row's expiry forward. An active
+      // window therefore stays signed in; an idle one ends after the window
+      // chosen at sign-in (SESSION_TTL_MINUTES, or SESSION_REMEMBER_DAYS).
+      rolling: true,
       store: new Neo4jSessionStore(env.sessionTtlMs),
       cookie: {
         httpOnly: true,
@@ -88,6 +91,7 @@ export function createApp() {
   app.use('/api/student', studentRouter);
   app.use('/api/recruiter', recruiterRouter);
   app.use('/api/skills', skillRouter);
+  app.use('/api/courses', courseRouter);
   app.use('/api/settings', settingsRouter);
 
   app.use(notFoundHandler);

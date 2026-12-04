@@ -1,9 +1,15 @@
 import { closeDriver, getNeo4jConfig, verifyConnectivity } from '../db/neo4j';
 import { instituteRepository } from '../repositories/institute.repository';
+import { courseRepository } from '../repositories/course.repository';
+import { skillRepository } from '../repositories/skill.repository';
 import { findInstitution } from '../data/aishe';
 import { generateStudentCode } from '../lib/tokens';
 import { hashPassword } from '../lib/password';
 import { initializeSchema } from '../db/schema';
+
+/** A small starter catalogue so a freshly seeded demo institute is usable. */
+const STARTER_COURSES = ['B.Tech Computer Science', 'B.Tech Information Technology', 'B.Com', 'B.Sc Mathematics'];
+const STARTER_SKILLS = ['JavaScript', 'Python', 'SQL', 'Data Structures', 'Communication'];
 
 /**
  * Development / recovery seeding.
@@ -80,11 +86,19 @@ async function main(): Promise<number> {
   // Re-key the code hash now that the institute id exists.
   await instituteRepository.setStudentCode(created.instituteId, studentCode);
 
+  for (const name of STARTER_COURSES) {
+    await courseRepository.create(name, created.instituteId);
+  }
+  for (const name of STARTER_SKILLS) {
+    await skillRepository.create(name, created.instituteId);
+  }
+
   console.log('\nSeeded institute:');
   console.log(`  ${institution.name}`);
   console.log(`  AISHE:    ${institution.aisheCode} (${institution.district}, ${institution.state})`);
   console.log(`  Admin:    ${username} / ${email}`);
   console.log(`  Student code: ${studentCode}`);
+  console.log(`  Catalogue: ${STARTER_COURSES.length} courses, ${STARTER_SKILLS.length} skills`);
   console.log('\nThis is a development shortcut. Real institutes register through the public flow.');
   return 0;
 }

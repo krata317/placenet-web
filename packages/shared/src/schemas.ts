@@ -94,7 +94,8 @@ export const loginSchema = z.object({
     .max(254, 'Email or username is too long'),
   password: z.string().min(1, 'Password is required'),
   role: roleSchema.optional(),
-  // "Remember me": the session lasts 7 days instead of the default 10 minutes.
+  // "Remember me": a longer idle window (SESSION_REMEMBER_DAYS instead of
+  // SESSION_TTL_MINUTES). Both windows slide while the app is in use.
   rememberMe: z.boolean().optional(),
 });
 
@@ -149,7 +150,7 @@ export const recruiterRegisterStartSchema = z.object({
 });
 
 export const otpVerifySchema = z.object({
-  pendingId: z.string().trim().min(1, 'Missing registration reference'),
+  pendingId: z.string({ required_error: 'Missing registration reference' }).trim().min(1, 'Missing registration reference'),
   code: z
     .string({ required_error: 'Enter the 6-digit code' })
     .trim()
@@ -157,7 +158,7 @@ export const otpVerifySchema = z.object({
 });
 
 export const resendOtpSchema = z.object({
-  pendingId: z.string().trim().min(1, 'Missing registration reference'),
+  pendingId: z.string({ required_error: 'Missing registration reference' }).trim().min(1, 'Missing registration reference'),
 });
 
 export const instituteRegisterCompleteSchema = z.object({
@@ -202,12 +203,23 @@ export const rollNumberSchema = z
   .max(40, 'Institute registration number must be at most 40 characters')
   .regex(/^[A-Za-z0-9][A-Za-z0-9/_.-]*$/, 'Use letters, numbers, dots, slashes, underscores or hyphens');
 
+/**
+ * Onboarding asks for a binary choice because eligibility for a women-only
+ * role depends on it. The wider set stays available on the profile, where the
+ * student can change their mind later.
+ */
+export const onboardingGenderSchema = z.enum(['MALE', 'FEMALE'], {
+  errorMap: (issue) => ({ message: issue.code === 'invalid_type' ? 'Select your gender' : 'Select male or female' }),
+});
+
 export const studentOnboardingSchema = z.object({
   fullName: nameSchema,
   rollNumber: rollNumberSchema,
   email: emailSchema,
   password: passwordSchema,
-  instituteId: z.string().trim().min(1, 'Select your institute'),
+  gender: onboardingGenderSchema,
+  resumeUrl: httpUrlSchema,
+  instituteId: z.string({ required_error: 'Select your institute' }).trim().min(1, 'Select your institute'),
   studentCode: z
     .string({ required_error: 'Institute student code is required' })
     .trim()
@@ -228,13 +240,17 @@ export const onboardingDecisionSchema = z.object({
 export const profileUpdateSchema = z.object({
   fullName: nameSchema,
   dateOfBirth: optionalText('Date of birth', 10),
-  gender: z.preprocess(blankToNull, z.enum(['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY']).nullable()),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY'], {
+    errorMap: () => ({ message: 'Select your gender' }),
+  }),
   phone: optionalText('Phone number', 30),
   city: optionalText('City', 80),
   state: optionalText('State', 80),
   linkedin: optionalHttpUrlSchema,
   github: optionalHttpUrlSchema,
   portfolio: optionalHttpUrlSchema,
+  // Required, because it is collected at onboarding and recruiters rely on it.
+  resumeUrl: httpUrlSchema,
   activeBacklogs: nullableNumber(0, 60, 'Active backlogs'),
 });
 
@@ -318,8 +334,7 @@ export const class12Schema = z.object({
 
 export const undergradSchema = z
   .object({
-    degree: requiredText('Degree', 120),
-    branch: requiredText('Branch', 120),
+    courseId: z.string({ required_error: 'Choose your course' }).trim().min(1, 'Choose your course'),
     institution: requiredText('Institution', 160),
     passingYear: passingYearSchema,
     ...scoreFields,
@@ -368,14 +383,14 @@ export const jobCriteriaSchema = z
     undergradScoreType: z.preprocess(blankToNull, z.enum(['PERCENTAGE', 'CGPA']).nullable()),
     minUndergradScore: nullableNumber(0, 1000, 'Minimum undergraduate score'),
     undergradScoreScale: nullableNumber(1, 100, 'Undergraduate score scale'),
-    allowedDegrees: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
-    allowedBranches: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+    allowedCourseIds: z.array(z.string().min(1)).max(60).default([]),
     graduationYears: z.array(z.coerce.number().int().min(MIN_YEAR).max(MAX_YEAR)).max(15).default([]),
     maxActiveBacklogs: nullableNumber(0, 60, 'Maximum active backlogs'),
     minExperienceMonths: nullableNumber(0, 600, 'Minimum experience'),
     skillMode: z.enum(['ALL', 'ANY']).default('ALL'),
     requiredSkillIds: z.array(z.string().min(1)).max(30).default([]),
     optionalSkillIds: z.array(z.string().min(1)).max(30).default([]),
+    femaleOnly: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
     if (data.undergradScoreType === null && data.minUndergradScore !== null) {
@@ -426,7 +441,7 @@ export const hiringRequestSchema = z.object({
 
 /** A new request must name the institute it is addressed to. */
 export const hiringRequestCreateSchema = hiringRequestSchema.extend({
-  instituteId: z.string().trim().min(1, 'Choose the institute this request is for'),
+  instituteId: z.string({ required_error: 'Choose the institute this request is for' }).trim().min(1, 'Choose the institute this request is for'),
   submit: z.boolean().default(false),
 });
 
@@ -462,6 +477,19 @@ export const skillUpdateSchema = z.object({
   active: z.boolean().optional(),
 });
 
+export const courseCreateSchema = z.object({
+  name: z
+    .string({ required_error: 'Course name is required' })
+    .trim()
+    .min(2, 'Course name must be at least 2 characters')
+    .max(120, 'Course name must be at most 120 characters'),
+});
+
+export const courseUpdateSchema = z.object({
+  name: z.string().trim().min(2, 'Course name must be at least 2 characters').max(120, 'Course name must be at most 120 characters').optional(),
+  active: z.boolean().optional(),
+});
+
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -473,12 +501,12 @@ export const emptyCriteria = (): JobCriteria => ({
   undergradScoreType: null,
   minUndergradScore: null,
   undergradScoreScale: null,
-  allowedDegrees: [],
-  allowedBranches: [],
+  allowedCourseIds: [],
   graduationYears: [],
   maxActiveBacklogs: null,
   minExperienceMonths: null,
   skillMode: 'ALL',
   requiredSkillIds: [],
   optionalSkillIds: [],
+  femaleOnly: false,
 });

@@ -43,7 +43,7 @@ complete record of every decision.
    recruiters confirm a company mailbox, and students request to join with their
    institute code. The placement team approves each request.
 2. **Requested** — a recruiter picks the institutes and roles, with the criteria
-   that actually matter: degree, branch, scores, backlogs, skills.
+   that actually matter: course, scores, backlogs, skills.
 3. **Reviewed** — the placement team approves the request, asks for changes, or
    declines. Every decision is dated and attributed.
 4. **Shortlisted** — eligible students are compared side by side. The final list

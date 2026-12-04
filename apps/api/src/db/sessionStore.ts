@@ -16,13 +16,18 @@ export class Neo4jSessionStore extends session.Store {
   }
 
   /**
-   * The expiry written at sign-in always wins. express-session touches the
-   * session on ordinary requests, so without this a session would never end
-   * while the browser kept talking to the API.
+   * The idle window is stored per session (`ttlMs`), so "Remember me" and a
+   * normal sign-in can coexist. `expiresAt` is recomputed on every touch, which
+   * is what makes the session slide instead of expiring a fixed time after
+   * sign-in.
    */
+  private ttlFor(data: SessionData): number {
+    if (typeof data.ttlMs === 'number' && data.ttlMs > 0) return data.ttlMs;
+    return this.ttlMs;
+  }
+
   private resolveExpiry(data: SessionData): string {
-    if (data.expiresAt) return data.expiresAt;
-    return new Date(Date.now() + this.ttlMs).toISOString();
+    return new Date(Date.now() + this.ttlFor(data)).toISOString();
   }
 
   override get(sid: string, callback: Callback): void {
@@ -44,8 +49,12 @@ export class Neo4jSessionStore extends session.Store {
   }
 
   override set(sid: string, data: SessionData, callback?: SimpleCallback): void {
+    const expiresAt = this.resolveExpiry(data);
+    // Keep the copy inside the session in step with the row, so `requireAuth`
+    // and the sign-in response read the same deadline the store enforces.
+    data.expiresAt = expiresAt;
     sessionRepository
-      .set(sid, JSON.stringify(data), this.resolveExpiry(data), data.userId ?? null)
+      .set(sid, JSON.stringify(data), expiresAt, data.userId ?? null)
       .then(() => callback?.(null))
       .catch((error: unknown) => callback?.(error instanceof Error ? error : new Error(String(error))));
   }
@@ -57,6 +66,7 @@ export class Neo4jSessionStore extends session.Store {
       .catch((error: unknown) => callback?.(error instanceof Error ? error : new Error(String(error))));
   }
 
+  /** Called by express-session when a request did not otherwise change the session. */
   override touch(sid: string, data: SessionData, callback?: SimpleCallback): void {
     this.set(sid, data, callback);
   }

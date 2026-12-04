@@ -9,7 +9,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/form';
 import { RoleFields } from '@/components/recruiter/RoleFields';
-import { useInstituteSkillCatalogue } from '@/hooks/useStudent';
+import { useInstituteCourseCatalogue, useInstituteSkillCatalogue } from '@/hooks/useStudent';
 import { api, errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { emptyRequest, emptyRole, requestToValues, valuesToPayload, type RequestFormValues } from './requestForm';
@@ -34,8 +34,9 @@ export const RecruiterRequestEditorPage = () => {
     enabled: isEdit,
   });
 
-  // The skill catalogue belongs to the institute the request is addressed to.
+  // The skill and course catalogues belong to the institute the request is addressed to.
   const skills = useInstituteSkillCatalogue(instituteId || undefined);
+  const courses = useInstituteCourseCatalogue(instituteId || undefined);
 
   const {
     register,
@@ -180,6 +181,7 @@ export const RecruiterRequestEditorPage = () => {
               watch={watch}
               setValue={setValue}
               skills={skills.data ?? []}
+              courses={courses.data ?? []}
               canRemove={fields.length > 1}
               instituteSelected={canEdit}
               onRemove={() => remove(index)}

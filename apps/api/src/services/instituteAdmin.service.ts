@@ -10,6 +10,7 @@ import { studentRepository } from '../repositories/student.repository';
 import { requestRepository } from '../repositories/request.repository';
 import { shortlistRepository } from '../repositories/shortlist.repository';
 import { skillRepository } from '../repositories/skill.repository';
+import { courseRepository } from '../repositories/course.repository';
 import { onboardingRepository } from '../repositories/onboarding.repository';
 import { calculateCompletion } from './student.service';
 import { conflict, notFound } from '../lib/errors';
@@ -17,11 +18,12 @@ import { conflict, notFound } from '../lib/errors';
 export const instituteAdminService = {
   /** Every count is scoped to the administrator's own institute. */
   async stats(instituteId: string): Promise<InstituteStats> {
-    const [students, studentsLeaving, skills, requestsAwaitingReview, approvedRequests, notificationsSent, dispatches, pendingOnboarding] =
+    const [students, studentsLeaving, skills, courses, requestsAwaitingReview, approvedRequests, notificationsSent, dispatches, pendingOnboarding] =
       await Promise.all([
         studentRepository.count(instituteId, { q: '' }),
         studentRepository.countLeaving(instituteId),
         skillRepository.countAll(instituteId),
+        courseRepository.countAll(instituteId),
         requestRepository.countForInstitute(instituteId, 'SUBMITTED'),
         requestRepository.countForInstitute(instituteId, 'APPROVED'),
         shortlistRepository.countNotifications(instituteId),
@@ -33,6 +35,7 @@ export const instituteAdminService = {
       students,
       studentsLeaving,
       skills,
+      courses,
       requestsAwaitingReview,
       approvedRequests,
       notificationsSent,
@@ -59,8 +62,7 @@ export const instituteAdminService = {
       state: row.student.state ?? null,
       activeBacklogs: row.student.activeBacklogs ?? null,
       createdAt: row.student.createdAt,
-      undergradDegree: row.undergrad?.degree ?? null,
-      undergradBranch: row.undergrad?.branch ?? null,
+      undergradCourse: row.undergrad?.courseName ?? null,
       undergradPassingYear: row.undergrad?.passingYear ?? null,
       undergradScoreType: (row.undergrad?.scoreType ?? null) as InstituteStudentListItem['undergradScoreType'],
       undergradScoreValue: row.undergrad?.scoreValue ?? null,
@@ -99,6 +101,7 @@ export const instituteAdminService = {
           linkedin: null,
           github: null,
           portfolio: null,
+          resumeUrl: null,
           activeBacklogs: null,
           emailNotifications: false,
           createdAt: pending.createdAt,

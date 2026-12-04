@@ -5,7 +5,7 @@ import { ArrowLeft, ExternalLink, Pencil, Send, Trash2 } from 'lucide-react';
 import { DELETED_ACCOUNT_NOTICE } from '@placenet/shared';
 import type { HiringRequest } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
-import { useInstituteSkillCatalogue } from '@/hooks/useStudent';
+import { useInstituteCourseCatalogue, useInstituteSkillCatalogue } from '@/hooks/useStudent';
 import { Alert, ErrorState, LoadingState, Spinner } from '@/components/ui/feedback';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -26,9 +26,10 @@ export const RecruiterRequestDetailPage = () => {
     queryFn: () => api.get<{ request: HiringRequest }>(`/recruiter/requests/${id}`).then((response) => response.request),
   });
 
-  // A recruiter belongs to no institute, so skill names come from the institute
-  // this request was addressed to.
+  // A recruiter belongs to no institute, so skill and course names come from
+  // the institute this request was addressed to.
   const skills = useInstituteSkillCatalogue(request.data?.instituteId);
+  const courses = useInstituteCourseCatalogue(request.data?.instituteId);
 
   const submit = useMutation({
     mutationFn: () => api.post<{ request: HiringRequest }>(`/recruiter/requests/${id}/submit`),
@@ -159,7 +160,7 @@ export const RecruiterRequestDetailPage = () => {
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
                   <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Eligibility</p>
-                  <CriteriaSummary criteria={role.criteria} skills={skills.data ?? []} />
+                  <CriteriaSummary criteria={role.criteria} skills={skills.data ?? []} courses={courses.data ?? []} />
                 </div>
                 <div>
                   <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Application link</p>

@@ -75,6 +75,8 @@ describeDb('student onboarding requests', () => {
       rollNumber: first.rollNumber,
       email: uniqueEmail('student'),
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: institute.studentCode,
     });
@@ -97,6 +99,8 @@ describeDb('student onboarding requests', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: institute.studentCode,
     });
@@ -125,6 +129,8 @@ describeDb('student onboarding requests', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: institute.studentCode,
     });
@@ -152,6 +158,8 @@ describeDb('student onboarding requests', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
+      gender: 'FEMALE',
+      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
       studentCode: institute.studentCode,
     });

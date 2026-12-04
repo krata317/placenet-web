@@ -18,6 +18,8 @@ type StudentRegisterForm = {
   email: string;
   password: string;
   confirmPassword: string;
+  gender: 'MALE' | 'FEMALE' | '';
+  resumeUrl: string;
   instituteId: string;
   studentCode: string;
 };
@@ -55,6 +57,8 @@ export const StudentRegisterPage = () => {
       email: '',
       password: '',
       confirmPassword: '',
+      gender: '',
+      resumeUrl: '',
       instituteId: '',
       studentCode: '',
     },
@@ -67,6 +71,8 @@ export const StudentRegisterPage = () => {
         rollNumber: values.rollNumber,
         email: values.email,
         password: values.password,
+        gender: values.gender,
+        resumeUrl: values.resumeUrl,
         instituteId: values.instituteId,
         studentCode: values.studentCode,
       });
@@ -175,6 +181,22 @@ export const StudentRegisterPage = () => {
           </Field>
 
           <Field
+            label="Gender"
+            htmlFor="gender"
+            error={errors.gender?.message}
+            hint="Recruiters can invite female applicants only for some roles, so this is required."
+            required
+          >
+            <Select id="gender" {...register('gender')}>
+              <option value="" disabled>
+                Select your gender
+              </option>
+              <option value="MALE">Male</option>
+              <option value="FEMALE">Female</option>
+            </Select>
+          </Field>
+
+          <Field
             label="Registration number"
             htmlFor="rollNumber"
             error={errors.rollNumber?.message}
@@ -192,6 +214,16 @@ export const StudentRegisterPage = () => {
 
           <Field label="Email address" htmlFor="email" error={errors.email?.message} required>
             <Input id="email" type="email" autoComplete="email" {...register('email')} />
+          </Field>
+
+          <Field
+            label="Resume link"
+            htmlFor="resumeUrl"
+            error={errors.resumeUrl?.message}
+            hint="A link anyone can open — Google Drive, Dropbox or your own site. Share it so it needs no sign-in."
+            required
+          >
+            <Input id="resumeUrl" type="url" placeholder="https://drive.google.com/…" {...register('resumeUrl')} />
           </Field>
         </div>
 

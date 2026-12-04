@@ -22,6 +22,7 @@ interface StudentNode {
   linkedin: string | null;
   github: string | null;
   portfolio: string | null;
+  resumeUrl: string | null;
   activeBacklogs: number | null;
   emailNotifications: boolean;
   createdAt: string;
@@ -42,7 +43,7 @@ const PROFILE_QUERY = `MATCH (s:Student {id: $id, instituteId: $instituteId})
 CALL {
   WITH s
   OPTIONAL MATCH (s)-[:HAS_EDUCATION]->(e:Education)
-  RETURN collect(e { .id, .level, .board, .stream, .degree, .branch, .institution, .passingYear, .scoreType, .scoreValue, .scoreScale }) AS education
+  RETURN collect(e { .id, .level, .board, .stream, .courseId, .courseName, .institution, .passingYear, .scoreType, .scoreValue, .scoreScale }) AS education
 }
 CALL {
   WITH s
@@ -55,7 +56,7 @@ CALL {
   RETURN collect(k { .id, .name, .active }) AS skills
 }
 RETURN s { .id, .fullName, .rollNumber, .email, .dateOfBirth, .gender, .phone, .city, .state,
-           .linkedin, .github, .portfolio, .activeBacklogs, .emailNotifications,
+           .linkedin, .github, .portfolio, .resumeUrl, .activeBacklogs, .emailNotifications,
            .createdAt, .updatedAt } AS student,
        education, experiences, skills`;
 
@@ -72,6 +73,7 @@ const toProfile = (row: ProfileRow): StudentProfile => ({
   linkedin: row.student.linkedin ?? null,
   github: row.student.github ?? null,
   portfolio: row.student.portfolio ?? null,
+  resumeUrl: row.student.resumeUrl ?? null,
   activeBacklogs: row.student.activeBacklogs ?? null,
   emailNotifications: row.student.emailNotifications !== false,
   createdAt: row.student.createdAt,
@@ -101,8 +103,7 @@ export interface StudentListRow {
   };
   pendingDeletion: boolean;
   undergrad: {
-    degree: string | null;
-    branch: string | null;
+    courseName: string | null;
     passingYear: number | null;
     scoreType: string | null;
     scoreValue: number | null;
@@ -116,6 +117,7 @@ export interface EvaluationStudentRow {
   fullName: string;
   rollNumber: string;
   email: string;
+  gender: StudentProfile['gender'];
   activeBacklogs: number | null;
   emailNotifications: boolean;
   education: EducationRecord[];
@@ -126,7 +128,7 @@ export interface EvaluationStudentRow {
 const EVALUATION_PROJECTION = `CALL {
   WITH s
   OPTIONAL MATCH (s)-[:HAS_EDUCATION]->(e:Education)
-  RETURN collect(e { .id, .level, .board, .stream, .degree, .branch, .institution, .passingYear, .scoreType, .scoreValue, .scoreScale }) AS education
+  RETURN collect(e { .id, .level, .board, .stream, .courseId, .courseName, .institution, .passingYear, .scoreType, .scoreValue, .scoreScale }) AS education
 }
 CALL {
   WITH s
@@ -139,7 +141,7 @@ CALL {
   RETURN collect(k { .id, .name }) AS skills
 }
 RETURN s.id AS id, s.fullName AS fullName, s.rollNumber AS rollNumber, s.email AS email,
-       s.activeBacklogs AS activeBacklogs,
+       s.gender AS gender, s.activeBacklogs AS activeBacklogs,
        s.emailNotifications AS emailNotifications, education, experiences, skills`;
 
 const cleanEducation = (rows: EducationRecord[] | null): EducationRecord[] => (rows ?? []).filter((item) => item && item.level);
@@ -151,6 +153,7 @@ const mapEvaluation = (row: EvaluationStudentRow): EvaluationStudentRow => ({
   fullName: row.fullName,
   rollNumber: row.rollNumber,
   email: row.email,
+  gender: row.gender ?? null,
   activeBacklogs: row.activeBacklogs ?? null,
   emailNotifications: row.emailNotifications !== false,
   education: cleanEducation(row.education),
@@ -332,7 +335,7 @@ export const studentRepository = {
        RETURN s { .id, .fullName, .rollNumber, .email, .city, .state, .activeBacklogs, .createdAt,
                   .deletionScheduledAt } AS student,
               (s:PendingDeletion) AS pendingDeletion,
-              e { .degree, .branch, .passingYear, .scoreType, .scoreValue, .scoreScale } AS undergrad,
+              e { .courseName, .passingYear, .scoreType, .scoreValue, .scoreScale } AS undergrad,
               skillCount
        ORDER BY toLower(coalesce(s.rollNumberKey, '')) ASC, s.fullName ASC
        SKIP toInteger($skip) LIMIT toInteger($limit)`,

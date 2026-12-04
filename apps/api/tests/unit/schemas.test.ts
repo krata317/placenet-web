@@ -57,7 +57,7 @@ describe('httpUrlSchema', () => {
 });
 
 describe('undergradSchema score rules', () => {
-  const base = { degree: 'B.Tech', branch: 'CSE', institution: 'NIT', passingYear: 2026 };
+  const base = { courseId: 'crs_cs', institution: 'NIT', passingYear: 2026 };
 
   it('accepts a percentage within range', () => {
     expect(undergradSchema.safeParse({ ...base, scoreType: 'PERCENTAGE', scoreValue: 82, scoreScale: null }).success).toBe(true);
@@ -143,7 +143,8 @@ describe('jobCriteriaSchema', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.skillMode).toBe('ALL');
-      expect(result.data.allowedDegrees).toEqual([]);
+      expect(result.data.allowedCourseIds).toEqual([]);
+      expect(result.data.femaleOnly).toBe(false);
       expect(result.data.minClass10Percentage).toBeNull();
     }
   });

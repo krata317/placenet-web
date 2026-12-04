@@ -56,8 +56,14 @@ export interface EducationRecord {
   level: EducationLevel;
   board: string | null;
   stream: string | null;
-  degree: string | null;
-  branch: string | null;
+  /**
+   * The institute course, for undergraduate and postgraduate records. Each
+   * institute defines its own list, so "B.Tech Computer Science" and
+   * "Bachelor of Technology - CS" never have to be reconciled by hand.
+   */
+  courseId: string | null;
+  /** The course name as it read when the record was saved. */
+  courseName: string | null;
   institution: string | null;
   passingYear: number | null;
   scoreType: ScoreType | null;
@@ -81,6 +87,22 @@ export interface SkillSummary {
   active: boolean;
 }
 
+/** One of an institute's courses, as students and recruiters pick it. */
+export interface CourseSummary {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+/** A course in an institute's catalogue, as its administrator sees it. */
+export interface CourseRecord extends CourseSummary {
+  nameKey: string;
+  createdAt: string;
+  updatedAt: string;
+  /** How many student profiles and job roles reference this course. */
+  usageCount: number;
+}
+
 export interface StudentProfile {
   id: string;
   fullName: string;
@@ -95,6 +117,8 @@ export interface StudentProfile {
   linkedin: string | null;
   github: string | null;
   portfolio: string | null;
+  /** A publicly readable link to the student's resume. Collected at onboarding. */
+  resumeUrl: string | null;
   activeBacklogs: number | null;
   emailNotifications: boolean;
   createdAt: string;
@@ -110,14 +134,16 @@ export interface JobCriteria {
   undergradScoreType: ScoreType | null;
   minUndergradScore: number | null;
   undergradScoreScale: number | null;
-  allowedDegrees: string[];
-  allowedBranches: string[];
+  /** Course ids from the institute's own catalogue. Empty means any course. */
+  allowedCourseIds: string[];
   graduationYears: number[];
   maxActiveBacklogs: number | null;
   minExperienceMonths: number | null;
   skillMode: SkillMode;
   requiredSkillIds: string[];
   optionalSkillIds: string[];
+  /** When true, only students whose recorded gender is female are eligible. */
+  femaleOnly: boolean;
 }
 
 export interface JobRole {
@@ -207,8 +233,7 @@ export interface CandidateEvaluation {
   missingSkills: string[];
   reasons: string[];
   undergrad: {
-    degree: string | null;
-    branch: string | null;
+    courseName: string | null;
     institution: string | null;
     passingYear: number | null;
     scoreType: ScoreType | null;
@@ -282,6 +307,7 @@ export interface InstituteStats {
   /** Active students plus those scheduled for removal; the list shows both. */
   studentsLeaving: number;
   skills: number;
+  courses: number;
   requestsAwaitingReview: number;
   approvedRequests: number;
   notificationsSent: number;
@@ -299,8 +325,7 @@ export interface InstituteStudentListItem {
   state: string | null;
   activeBacklogs: number | null;
   createdAt: string;
-  undergradDegree: string | null;
-  undergradBranch: string | null;
+  undergradCourse: string | null;
   undergradPassingYear: number | null;
   undergradScoreType: ScoreType | null;
   undergradScoreValue: number | null;
@@ -434,6 +459,9 @@ export interface OnboardingRequestSummary {
   fullName: string;
   email: string;
   rollNumber: string;
+  gender: Gender | null;
+  /** The resume link the student supplied, so the approver can read it first. */
+  resumeUrl: string | null;
   status: OnboardingStatus;
   createdAt: string;
   expiresAt: string;

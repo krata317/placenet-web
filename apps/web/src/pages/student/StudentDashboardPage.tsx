@@ -138,7 +138,7 @@ export const StudentDashboardPage = () => {
               </span>
               <div className="min-w-0 text-[13px]">
                 <p className="font-medium text-foreground">
-                  {undergrad ? `${undergrad.degree}, ${undergrad.branch}` : 'Undergraduate details not added'}
+                  {undergrad ? undergrad.courseName ?? 'Course not set' : 'Undergraduate details not added'}
                 </p>
                 {undergrad ? (
                   <p className="text-muted-foreground">

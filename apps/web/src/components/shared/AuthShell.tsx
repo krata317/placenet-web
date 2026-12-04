@@ -46,43 +46,27 @@ export const AuthShell = ({
     </div>
 
     {/* Brand panel: hidden on small screens, where the form needs the full width. */}
-    <div className="relative hidden overflow-hidden bg-[#080a0f] lg:block">
-      <div
-        className="absolute inset-0 opacity-[0.16]"
-        style={{
-          backgroundImage:
-            'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
-          backgroundSize: '64px 64px',
-          maskImage: 'radial-gradient(ellipse 70% 60% at 50% 30%, #000 40%, transparent 100%)',
-        }}
-        aria-hidden
-      />
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 55% 45% at 50% 0%, rgba(99,102,241,0.30), transparent 70%), radial-gradient(ellipse 45% 40% at 80% 90%, rgba(16,185,129,0.16), transparent 70%)',
-        }}
-        aria-hidden
-      />
+    <div className="relative hidden overflow-hidden border-l border-border bg-muted/30 lg:block">
+      <div className="grid-bg pointer-events-none absolute inset-0 opacity-70" aria-hidden />
+      <div className="glow pointer-events-none absolute inset-x-0 top-0 h-[420px]" aria-hidden />
 
       <div className="relative flex h-full flex-col justify-center p-12 xl:p-16">
         <div className="max-w-md space-y-6">
-          <h2 className="text-[40px] font-semibold leading-[1.05] tracking-[-0.04em] text-white">
+          <h2 className="text-[40px] font-semibold leading-[1.05] tracking-[-0.04em] text-foreground">
             Placement,
             <br />
-            <span className="font-display font-normal italic text-white/70">handled.</span>
+            <span className="font-display font-normal italic text-muted-foreground">handled.</span>
           </h2>
-          <p className="text-[15px] leading-relaxed text-white/55">
+          <p className="text-[15px] leading-relaxed text-muted-foreground">
             One shared record of every request, review and shortlist — so nothing gets lost between the inbox and the
             offer letter.
           </p>
 
           <ul className="space-y-3 pt-2">
             {highlights.map((item) => (
-              <li key={item} className="flex items-start gap-3 text-[13px] text-white/65">
-                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/10">
-                  <Check className="h-2.5 w-2.5 text-white/80" strokeWidth={3} />
+              <li key={item} className="flex items-start gap-3 text-[13px] text-muted-foreground">
+                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                  <Check className="h-2.5 w-2.5 text-primary" strokeWidth={3} />
                 </span>
                 {item}
               </li>
@@ -90,7 +74,7 @@ export const AuthShell = ({
           </ul>
         </div>
 
-        <p className="absolute bottom-10 left-12 text-[12px] text-white/30 xl:left-16">
+        <p className="absolute bottom-10 left-12 text-[12px] text-muted-foreground xl:left-16">
           Built for placement teams, recruiters and students.
         </p>
       </div>

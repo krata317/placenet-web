@@ -47,6 +47,7 @@ studentRouter.put(
       linkedin: body.linkedin ?? null,
       github: body.github ?? null,
       portfolio: body.portfolio ?? null,
+      resumeUrl: body.resumeUrl,
       activeBacklogs: body.activeBacklogs,
     });
     res.json({ profile });

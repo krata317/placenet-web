@@ -23,7 +23,7 @@ const audiences = [
     line: 'One profile, always current.',
     body: 'Keep your academics, skills and experience in one place — and hear about every role you are shortlisted for.',
     points: ['Guided profile sections', 'Live eligibility feedback', 'Notifications you can trust'],
-    to: '/onboarding',
+    to: '/register/student',
     cta: 'Create a student account',
   },
   {
@@ -53,7 +53,7 @@ const steps = [
   },
   {
     title: 'Requested',
-    body: 'A recruiter picks the institutes and roles, with the criteria that actually matter — degree, branch, scores, backlogs.',
+    body: 'A recruiter picks the institutes and roles, with the criteria that actually matter — course, scores, backlogs and skills.',
   },
   {
     title: 'Reviewed',
@@ -362,42 +362,29 @@ export const LandingPage = () => {
       {/* Closing */}
       <section className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
         <Reveal>
-          <div className="relative overflow-hidden rounded-3xl bg-[#080a0f] px-8 py-14 text-center sm:px-12">
-            <div
-              className="absolute inset-0 opacity-[0.14]"
-              style={{
-                backgroundImage:
-                  'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
-                backgroundSize: '56px 56px',
-                maskImage: 'radial-gradient(ellipse 60% 70% at 50% 0%, #000 30%, transparent 100%)',
-              }}
-              aria-hidden
-            />
-            <div
-              className="absolute inset-0"
-              style={{ background: 'radial-gradient(ellipse 50% 50% at 50% 0%, rgba(99,102,241,0.28), transparent 70%)' }}
-              aria-hidden
-            />
+          <div className="relative isolate overflow-hidden rounded-3xl border border-border bg-card px-8 py-14 text-center shadow-lift sm:px-12">
+            <div className="grid-bg pointer-events-none absolute inset-0 -z-10 opacity-60" aria-hidden />
+            <div className="glow pointer-events-none absolute inset-x-0 top-0 -z-10 h-64" aria-hidden />
             <div className="relative mx-auto max-w-xl">
-              <h2 className="text-[30px] font-semibold leading-[1.1] tracking-[-0.035em] text-white sm:text-[40px]">
+              <h2 className="text-[30px] font-semibold leading-[1.1] tracking-[-0.035em] text-foreground sm:text-[40px]">
                 Start the next round
                 <br />
-                <span className="font-display font-normal italic text-white/60">on the right foot.</span>
+                <span className="font-display font-normal italic text-muted-foreground">on the right foot.</span>
               </h2>
-              <p className="mx-auto mt-4 max-w-md text-[14px] leading-relaxed text-white/50">
+              <p className="mx-auto mt-4 max-w-md text-[14px] leading-relaxed text-muted-foreground">
                 Set up your institute, send your first request, or build a profile that is ready when recruiters arrive.
               </p>
               <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Link
                   to="/register/institute"
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-white px-5 text-[15px] font-medium text-[#0b0d12] transition-transform hover:-translate-y-0.5 sm:w-auto"
+                  className={cn(buttonVariants({ size: 'lg' }), 'w-full sm:w-auto')}
                 >
                   Register your institute
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
                   to="/login"
-                  className="inline-flex h-11 w-full items-center justify-center rounded-lg border border-white/15 px-5 text-[15px] font-medium text-white/80 transition-colors hover:bg-white/5 sm:w-auto"
+                  className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'w-full sm:w-auto')}
                 >
                   Sign in
                 </Link>

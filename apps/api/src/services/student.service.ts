@@ -7,18 +7,19 @@ import type {
 } from '@placenet/shared';
 import { studentRepository } from '../repositories/student.repository';
 import { skillRepository } from '../repositories/skill.repository';
+import { courseService } from './course.service';
 import { shortlistRepository } from '../repositories/shortlist.repository';
 import { badRequest, notFound } from '../lib/errors';
 
 type EducationPayload = Record<string, unknown>;
 
-const educationProps = (level: EducationLevel, payload: EducationPayload): Record<string, unknown> => {
+const educationProps = (level: EducationLevel, payload: EducationPayload, course: { id: string; name: string } | null): Record<string, unknown> => {
   if (level === 'CLASS_10') {
     return {
       board: payload.board,
       stream: null,
-      degree: null,
-      branch: null,
+      courseId: null,
+      courseName: null,
       institution: null,
       passingYear: payload.passingYear,
       scoreType: 'PERCENTAGE',
@@ -30,8 +31,8 @@ const educationProps = (level: EducationLevel, payload: EducationPayload): Recor
     return {
       board: payload.board,
       stream: payload.stream,
-      degree: null,
-      branch: null,
+      courseId: null,
+      courseName: null,
       institution: null,
       passingYear: payload.passingYear,
       scoreType: 'PERCENTAGE',
@@ -42,8 +43,8 @@ const educationProps = (level: EducationLevel, payload: EducationPayload): Recor
   return {
     board: null,
     stream: null,
-    degree: payload.degree,
-    branch: payload.branch,
+    courseId: course?.id ?? null,
+    courseName: course?.name ?? null,
     institution: payload.institution,
     passingYear: payload.passingYear,
     scoreType: payload.scoreType,
@@ -74,6 +75,7 @@ export const calculateCompletion = (profile: StudentProfile): ProfileCompletion 
     { label: 'LinkedIn profile', done: has(profile.linkedin) },
     { label: 'GitHub profile', done: has(profile.github) },
     { label: 'Portfolio or website', done: has(profile.portfolio) },
+    { label: 'Resume link', done: has(profile.resumeUrl) },
     { label: 'Class 10 details', done: levels.has('CLASS_10') },
     { label: 'Class 12 details', done: levels.has('CLASS_12') },
     { label: 'Undergraduate details', done: levels.has('UNDERGRAD') },
@@ -112,6 +114,7 @@ export const studentService = {
       linkedin: string | null;
       github: string | null;
       portfolio: string | null;
+      resumeUrl: string;
       activeBacklogs: number | null;
     },
   ): Promise<StudentProfile> {
@@ -131,6 +134,7 @@ export const studentService = {
       linkedin: payload.linkedin,
       github: payload.github,
       portfolio: payload.portfolio,
+      resumeUrl: payload.resumeUrl,
       activeBacklogs: payload.activeBacklogs,
     });
 
@@ -138,7 +142,15 @@ export const studentService = {
   },
 
   async upsertEducation(studentId: string, instituteId: string, level: EducationLevel, payload: EducationPayload): Promise<StudentProfile> {
-    await studentRepository.upsertEducation(studentId, instituteId, level, educationProps(level, payload));
+    let course: { id: string; name: string } | null = null;
+    if (level === 'UNDERGRAD' || level === 'POSTGRAD') {
+      const existing = await studentRepository.getProfile(studentId, instituteId);
+      if (!existing) throw notFound("We couldn't find that profile.");
+      const current = existing.education.find((record) => record.level === level)?.courseId ?? null;
+      const resolved = await courseService.resolveForProfile(instituteId, String(payload.courseId), current);
+      course = { id: resolved.id, name: resolved.name };
+    }
+    await studentRepository.upsertEducation(studentId, instituteId, level, educationProps(level, payload, course));
     return this.getProfile(studentId, instituteId);
   },
 

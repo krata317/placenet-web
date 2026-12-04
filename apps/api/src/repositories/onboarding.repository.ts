@@ -17,6 +17,8 @@ export interface OnboardingRequestRow {
   rollNumber: string;
   rollNumberKey: string;
   passwordHash: string;
+  gender: string | null;
+  resumeUrl: string | null;
   status: OnboardingStatus;
   createdAt: string;
   expiresAt: string;
@@ -24,9 +26,9 @@ export interface OnboardingRequestRow {
 }
 
 const PROJECTION = `r { .id, .instituteId, .fullName, .email, .emailKey, .rollNumber, .rollNumberKey,
-  .passwordHash, .status, .createdAt, .expiresAt, .decidedAt } AS request`;
+  .passwordHash, .gender, .resumeUrl, .status, .createdAt, .expiresAt, .decidedAt } AS request`;
 
-const SUMMARY = `r { .id, .fullName, .email, .rollNumber, .status, .createdAt, .expiresAt, .decidedAt } AS request`;
+const SUMMARY = `r { .id, .fullName, .email, .rollNumber, .gender, .resumeUrl, .status, .createdAt, .expiresAt, .decidedAt } AS request`;
 export const onboardingRepository = {
   /**
    * Creates one open request. `pendingKey` is unique, so two simultaneous
@@ -40,6 +42,8 @@ export const onboardingRepository = {
     rollNumber: string;
     rollNumberKey: string;
     passwordHash: string;
+    gender: string;
+    resumeUrl: string;
     expiresAt: string;
   }): Promise<{ id: string; expiresAt: string } | null> {
     const id = newId('onb');
@@ -50,6 +54,7 @@ export const onboardingRepository = {
          CREATE (r:OnboardingRequest {
            id: $id, instituteId: $instituteId, fullName: $fullName, email: $email, emailKey: $emailKey,
            rollNumber: $rollNumber, rollNumberKey: $rollNumberKey, passwordHash: $passwordHash,
+           gender: $gender, resumeUrl: $resumeUrl,
            status: 'PENDING', pendingKey: $pendingKey, createdAt: $now, updatedAt: $now, expiresAt: $expiresAt
          })
          CREATE (r)-[:ADDRESSED_TO]->(i)
@@ -63,6 +68,8 @@ export const onboardingRepository = {
           rollNumber: input.rollNumber,
           rollNumberKey: input.rollNumberKey,
           passwordHash: input.passwordHash,
+          gender: input.gender,
+          resumeUrl: input.resumeUrl,
           pendingKey: `${input.instituteId}:${input.emailKey}`,
           now,
           expiresAt: input.expiresAt,
@@ -109,7 +116,7 @@ export const onboardingRepository = {
          MATCH (i:Institute {id: $instituteId, active: true})
          CREATE (s:Student {
            id: $studentId, fullName: r.fullName, rollNumber: r.rollNumber, rollNumberKey: r.rollNumberKey,
-           email: r.email, passwordHash: r.passwordHash,
+           email: r.email, passwordHash: r.passwordHash, gender: r.gender, resumeUrl: r.resumeUrl,
            instituteId: $instituteId, emailNotifications: true, createdAt: $now, updatedAt: $now
          })
          CREATE (s)-[:BELONGS_TO]->(i)

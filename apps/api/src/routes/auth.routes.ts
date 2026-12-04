@@ -19,8 +19,10 @@ const establishSession = async (req: Request, user: AuthUser, rememberMe = false
   const ttlMs = rememberMe ? env.sessionRememberTtlMs : env.sessionTtlMs;
   req.session.userId = user.id;
   req.session.role = user.role;
-  // Fixed at sign-in and never extended, so the choice made on the login form
-  // is the lifetime the user actually gets.
+  // The idle window for this session. The store refreshes the deadline on every
+  // request, so this is how long the session may sit untouched — not a fixed
+  // lifetime measured from sign-in.
+  req.session.ttlMs = ttlMs;
   req.session.expiresAt = new Date(Date.now() + ttlMs).toISOString();
   req.session.cookie.maxAge = ttlMs;
   await new Promise<void>((resolve, reject) => {
@@ -45,6 +47,8 @@ authRouter.post(
       rollNumber: body.rollNumber,
       email: body.email,
       password: body.password,
+      gender: body.gender,
+      resumeUrl: body.resumeUrl,
       instituteId: body.instituteId,
       studentCode: body.studentCode,
     });
