@@ -5,6 +5,7 @@ import {
   courseUpdateSchema,
   dispatchSchema,
   instituteProfileSchema,
+  instituteSetupSchema,
   onboardingDecisionSchema,
   paginationSchema,
   removeStudentSchema,
@@ -50,8 +51,9 @@ export const institutePublicRouter = Router();
 
 institutePublicRouter.get(
   '/',
-  asyncHandler(async (_req, res) => {
-    const items = await instituteService.listPublic();
+  asyncHandler(async (req, res) => {
+    const query = parseQuery(z.object({ q: z.string().trim().max(120).default('') }), req.query);
+    const items = await instituteService.listPublic(query.q);
     res.json({ items });
   }),
 );
@@ -98,6 +100,24 @@ instituteRouter.get(
   }),
 );
 
+/** The first sign-in: username, contact details, scoring system and courses. */
+instituteRouter.post(
+  '/setup',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(instituteSetupSchema, req.body);
+    await instituteService.completeSetup(currentInstituteId(req), currentUser(req).id, {
+      fullName: body.fullName,
+      username: body.username,
+      contactPhone: body.contactPhone ?? null,
+      website: body.website ?? null,
+      scoreType: body.scoreType,
+      scoreScale: body.scoreScale,
+      courses: body.courses.map((course) => course.name),
+    });
+    res.json({ ok: true });
+  }),
+);
+
 instituteRouter.put(
   '/settings',
   asyncHandler(async (req, res) => {
@@ -108,23 +128,6 @@ instituteRouter.put(
       contactPhone: body.contactPhone ?? null,
     });
     res.json(settings);
-  }),
-);
-
-/** Returns the new code once; only its hash is stored. */
-instituteRouter.post(
-  '/settings/student-code',
-  asyncHandler(async (req, res) => {
-    const result = await instituteService.rotateStudentCode(currentInstituteId(req));
-    res.json(result);
-  }),
-);
-
-/** Reveals the current code to an authenticated administrator. */
-instituteRouter.get(
-  '/settings/student-code',
-  asyncHandler(async (req, res) => {
-    res.json(await instituteService.revealStudentCode(currentInstituteId(req)));
   }),
 );
 
@@ -160,12 +163,12 @@ instituteRouter.get(
         item.rollNumber,
         item.fullName,
         item.email,
-        item.undergradCourse,
-        item.undergradPassingYear,
-        item.undergradScoreType === 'CGPA'
-          ? `${item.undergradScoreValue ?? ''} / ${item.undergradScoreScale ?? ''} CGPA`
-          : item.undergradScoreValue !== null
-            ? `${item.undergradScoreValue}%`
+        item.courseName,
+        item.coursePassingYear,
+        item.courseScoreType === 'CGPA'
+          ? `${item.courseScoreValue ?? ''} / ${item.courseScoreScale ?? ''} CGPA`
+          : item.courseScoreValue !== null
+            ? `${item.courseScoreValue}%`
             : null,
         item.activeBacklogs,
         item.skillCount,

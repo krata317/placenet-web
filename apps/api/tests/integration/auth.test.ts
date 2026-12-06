@@ -3,7 +3,7 @@ import { connectTestDatabase, disconnectTestDatabase, hasTestDb, resetDatabase, 
 import { createTestClient, uniqueEmail, STUDENT_PASSWORD, ADMIN_PASSWORD } from '../helpers/client';
 import { createInstituteFixture, createStudentFixture, submitOnboarding, uniqueRoll } from '../helpers/fixtures';
 import { getOutbox, clearOutbox } from '../../src/email/mailer';
-import { readOne, writeQuery } from '../../src/db/neo4j';
+import { db } from '../../src/db/pool';
 
 const describeDb = hasTestDb ? describe : describe.skip;
 
@@ -36,27 +36,11 @@ describeDb('authentication and access control', () => {
     // No session, and no student account.
     const me = await createTestClient().get('/api/auth/me');
     expect(me.status).toBe(401);
-    const account = await readOne<{ total: number }>('MATCH (s:Student {email: $email}) RETURN count(s) AS total', { email });
+    const account = await db.queryOne<{ total: number }>(
+      'SELECT count(*)::int AS total FROM students s JOIN accounts a ON a.id = s.account_id WHERE a.email = $1',
+      [email],
+    );
     expect(account?.total ?? 0).toBe(0);
-  });
-
-  it('rejects a student code that belongs to another institute', async () => {
-    const northfield = await createInstituteFixture();
-    const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
-
-    const crossed = await createTestClient().post('/api/auth/onboarding', {
-      fullName: 'Asha Verma',
-      rollNumber: uniqueRoll(),
-      email: uniqueEmail('student'),
-      password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
-      instituteId: northfield.instituteId,
-      studentCode: lakeside.studentCode,
-    });
-
-    expect(crossed.status).toBe(400);
-    expect(crossed.body.error.message).toMatch(/student code/i);
   });
 
   it('rejects an unknown institute', async () => {
@@ -66,10 +50,7 @@ describeDb('authentication and access control', () => {
       rollNumber: uniqueRoll(),
       email: uniqueEmail('student'),
       password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: 'ins_missing',
-      studentCode: 'A'.repeat(32),
     });
     expect(response.status).toBe(400);
   });
@@ -78,14 +59,14 @@ describeDb('authentication and access control', () => {
     const institute = await createInstituteFixture();
     const { email } = await submitOnboarding(institute);
 
-    const row = await readOne<{ passwordHash: string }>(
-      'MATCH (r:OnboardingRequest {email: $email}) RETURN r.passwordHash AS passwordHash',
-      { email },
+    const row = await db.queryOne<{ password_hash: string }>(
+      'SELECT password_hash FROM onboarding_requests WHERE email = $1',
+      [email],
     );
 
-    expect(row?.passwordHash).toBeTruthy();
-    expect(row?.passwordHash).not.toBe(STUDENT_PASSWORD);
-    expect(row?.passwordHash.startsWith('$2')).toBe(true);
+    expect(row?.password_hash).toBeTruthy();
+    expect(row?.password_hash).not.toBe(STUDENT_PASSWORD);
+    expect(row?.password_hash.startsWith('$2')).toBe(true);
   });
 
   it('keeps the session alive across requests', async () => {
@@ -106,10 +87,7 @@ describeDb('authentication and access control', () => {
       rollNumber: uniqueRoll(),
       email: first.email,
       password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
-      studentCode: institute.studentCode,
     });
 
     expect(second.status).toBe(409);
@@ -277,10 +255,10 @@ describeDb('authentication and access control', () => {
     expect(before.status).toBe(200);
 
     // Move the stored expiry into the past; the cookie itself stays valid.
-    await writeQuery('MATCH (s:Session {userId: $userId}) SET s.expiresAt = $past', {
-      userId: student.studentId,
-      past: new Date(Date.now() - 1000).toISOString(),
-    });
+    await db.execute('UPDATE sessions SET expires_at = $2 WHERE user_id = $1', [
+      student.studentId,
+      new Date(Date.now() - 1000).toISOString(),
+    ]);
 
     const after = await student.client.get('/api/auth/me');
     expect(after.status).toBe(401);
@@ -294,10 +272,10 @@ describeDb('authentication and access control', () => {
     const student = await createStudentFixture(institute);
 
     // Pretend the session has been idle almost to its deadline.
-    await writeQuery('MATCH (s:Session {userId: $userId}) SET s.expiresAt = $soon', {
-      userId: student.studentId,
-      soon: new Date(Date.now() + 2000).toISOString(),
-    });
+    await db.execute('UPDATE sessions SET expires_at = $2 WHERE user_id = $1', [
+      student.studentId,
+      new Date(Date.now() + 2000).toISOString(),
+    ]);
 
     const response = await student.client.get('/api/auth/me');
     expect(response.status).toBe(200);
@@ -347,9 +325,9 @@ const minutesFromNow = (iso: string): number => (new Date(iso).getTime() - Date.
 
 const sessionExpiry = async (userId: string): Promise<string | null> => {
   // Newest first: a previous sign-in may still hold its own (shorter) session.
-  const row = await readOne<{ expiresAt: string }>(
-    'MATCH (s:Session {userId: $userId}) RETURN s.expiresAt AS expiresAt ORDER BY s.expiresAt DESC LIMIT 1',
-    { userId },
+  const row = await db.queryOne<{ expires_at: Date }>(
+    'SELECT expires_at FROM sessions WHERE user_id = $1 ORDER BY expires_at DESC LIMIT 1',
+    [userId],
   );
-  return row?.expiresAt ?? null;
+  return row ? new Date(row.expires_at).toISOString() : null;
 };

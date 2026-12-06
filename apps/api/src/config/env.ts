@@ -58,10 +58,14 @@ const envSchema = z
       .min(1)
       .default('http://localhost:5173')
       .transform((value) => value.replace(/\/+$/, '')),
-    NEO4J_URI: z.string().trim().min(1, 'NEO4J_URI is required'),
-    NEO4J_USERNAME: z.string().trim().min(1).default('neo4j'),
-    NEO4J_PASSWORD: z.string().min(1, 'NEO4J_PASSWORD is required'),
-    NEO4J_DATABASE: z.string().trim().min(1).default('neo4j'),
+    // postgres://user:password@host:port/database — add ?sslmode=no-verify for
+    // Lightsail's managed PostgreSQL, whose certificate Node does not trust.
+    DATABASE_URL: z
+      .string()
+      .trim()
+      .min(1, 'DATABASE_URL is required')
+      .refine((value) => /^postgres(ql)?:\/\//.test(value), 'DATABASE_URL must be a postgres:// connection string'),
+    DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(50).default(10),
     SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
     SESSION_COOKIE_NAME: z.string().trim().min(1).default('placenet.sid'),
     // How long a normal sign-in lasts before the user must sign in again.
@@ -85,6 +89,17 @@ const envSchema = z
     SMTP_USER: z.string().trim().optional(),
     SMTP_PASS: z.string().optional(),
     EMAIL_FROM: z.string().trim().default('Placenet <placenet.admin@gmail.com>'),
+
+    // ---------------------------------------------------------------------
+    // Platform administrator
+    // ---------------------------------------------------------------------
+    // Created once on first start; the random password is printed to the log.
+    PLACENET_ADMIN_EMAIL: z.string().trim().email().default('placenet.admin@gmail.com'),
+    PLACENET_ADMIN_USERNAME: z.string().trim().min(3).default('PlacenetAdmin'),
+    // Optional first-run password. Leave it empty in production: a random one is
+    // generated and printed once. Set it only for a development or test stack
+    // where the password has to be known in advance.
+    PLACENET_ADMIN_PASSWORD: z.string().min(8).optional(),
 
     // ---------------------------------------------------------------------
     // Verification windows
@@ -122,11 +137,11 @@ const envSchema = z
         message: 'TRUST_PROXY must be true in production so Express reads X-Forwarded-* headers from Nginx',
       });
     }
-    if (!data.NEO4J_URI.startsWith('neo4j+s://')) {
+    if (/^postgres(ql)?:\/\/(localhost|127\.0\.0\.1)/.test(data.DATABASE_URL)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['NEO4J_URI'],
-        message: 'NEO4J_URI must use the encrypted neo4j+s:// scheme in production (AuraDB)',
+        path: ['DATABASE_URL'],
+        message: 'DATABASE_URL must point at the managed database, not at localhost, in production',
       });
     }
     if (data.SESSION_SECRET.length < 48) {

@@ -52,6 +52,7 @@ const studentUser: AuthUser = {
   institute: null,
   emailNotifications: true,
   deletionScheduledAt: null,
+  needsSetup: false,
   deletionSource: null,
 };
 
@@ -61,9 +62,10 @@ const instituteAdmin: AuthUser = {
   email: 'admin@example.edu',
   displayName: 'Placement Administrator',
   username: 'admin',
-  institute: { id: 'ins_1', name: 'Northfield Institute', aisheCode: 'C-6560', state: 'Karnataka', district: 'Bengaluru' },
+  institute: { id: 'ins_1', name: 'Northfield Institute', aisheCode: 'C-6560', state: 'Karnataka', district: 'Bengaluru', scoreType: 'PERCENTAGE', scoreScale: null },
   emailNotifications: true,
   deletionScheduledAt: null,
+  needsSetup: false,
   deletionSource: null,
 };
 

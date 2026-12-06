@@ -1,16 +1,16 @@
-import type { InstituteSettings, InstituteSummary, StudentCodeResult, StudentCodeReveal } from '@placenet/shared';
+import type { InstituteSettings, InstituteSummary } from '@placenet/shared';
 import { instituteRepository } from '../repositories/institute.repository';
-import { generateStudentCode } from '../lib/tokens';
-import { decryptSecret } from '../lib/crypto';
+import { completeInstituteSetup } from './setup.service';
 import { notFound } from '../lib/errors';
 
 export const instituteService = {
-  /** Public list used by the student registration form. Never exposes codes. */
-  async listPublic(): Promise<InstituteSummary[]> {
-    return instituteRepository.listActive();
+  /** Public list used by the student registration form. */
+  async listPublic(q = ''): Promise<InstituteSummary[]> {
+    // Registered institutes are few, but the picker still searches rather than
+    // shipping every one of them.
+    return instituteRepository.listActive(q, 200);
   },
 
-  /** Settings view. The code itself is served by `revealStudentCode`. */
   async getSettings(instituteId: string): Promise<InstituteSettings> {
     const institute = await instituteRepository.findById(instituteId);
     if (!institute) throw notFound("We couldn't find that institute.");
@@ -23,8 +23,9 @@ export const instituteService = {
       website: institute.website,
       contactEmail: institute.contactEmail,
       contactPhone: institute.contactPhone,
+      scoreType: institute.scoreType,
+      scoreScale: institute.scoreScale,
       active: institute.active,
-      studentCodeUpdatedAt: institute.studentCodeUpdatedAt,
     };
   },
 
@@ -38,29 +39,25 @@ export const instituteService = {
   },
 
   /**
-   * Issues a new shared student code. The hash verifies it and an encrypted copy
-   * lets an admin reveal it later. Students who already registered keep their
-   * accounts and institute affiliation.
+   * The one-time setup an administrator completes on their first sign-in:
+   * username, contact details, the scoring system and the course catalogue.
    */
-  async rotateStudentCode(instituteId: string): Promise<StudentCodeResult> {
+  async completeSetup(
+    instituteId: string,
+    adminId: string,
+    input: {
+      fullName: string;
+      username: string;
+      contactPhone: string | null;
+      website: string | null;
+      scoreType: 'PERCENTAGE' | 'CGPA';
+      scoreScale: number | null;
+      courses: string[];
+    },
+  ): Promise<void> {
     const institute = await instituteRepository.findById(instituteId);
     if (!institute) throw notFound("We couldn't find that institute.");
 
-    const code = generateStudentCode();
-    await instituteRepository.setStudentCode(instituteId, code);
-    const refreshed = await instituteRepository.findById(instituteId);
-
-    return { code, updatedAt: refreshed?.studentCodeUpdatedAt ?? new Date().toISOString() };
-  },
-
-  /** Reveals the current code to an authenticated administrator. */
-  async revealStudentCode(instituteId: string): Promise<StudentCodeReveal> {
-    const institute = await instituteRepository.findById(instituteId);
-    if (!institute) throw notFound("We couldn't find that institute.");
-
-    return {
-      code: decryptSecret(institute.studentCodeEnc),
-      updatedAt: institute.studentCodeUpdatedAt,
-    };
+    await completeInstituteSetup({ instituteId, adminId, ...input });
   },
 };

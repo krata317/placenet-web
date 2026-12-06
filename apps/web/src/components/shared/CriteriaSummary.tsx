@@ -7,13 +7,13 @@ const rows = (criteria: JobCriteria, skillNameOf: (id: string) => string, course
   if (criteria.femaleOnly) list.push({ label: 'Applicants', value: 'Female applicants only' });
   if (criteria.minClass10Percentage !== null) list.push({ label: 'Class 10', value: `${criteria.minClass10Percentage}%` });
   if (criteria.minClass12Percentage !== null) list.push({ label: 'Class 12', value: `${criteria.minClass12Percentage}%` });
-  if (criteria.undergradScoreType !== null && criteria.minUndergradScore !== null) {
+  if (criteria.courseScoreType !== null && criteria.minCourseScore !== null) {
     list.push({
-      label: 'Undergraduate score',
+      label: 'Course score',
       value:
-        criteria.undergradScoreType === 'CGPA'
-          ? `${criteria.minUndergradScore} / ${criteria.undergradScoreScale ?? '?'} CGPA`
-          : `${criteria.minUndergradScore}%`,
+        criteria.courseScoreType === 'CGPA'
+          ? `${criteria.minCourseScore} / ${criteria.courseScoreScale ?? '?'} CGPA`
+          : `${criteria.minCourseScore}%`,
     });
   }
   if (criteria.allowedCourseIds.length > 0) {

@@ -47,10 +47,7 @@ authRouter.post(
       rollNumber: body.rollNumber,
       email: body.email,
       password: body.password,
-      gender: body.gender,
-      resumeUrl: body.resumeUrl,
       instituteId: body.instituteId,
-      studentCode: body.studentCode,
     });
     // No session: the account does not exist until the institute approves.
     res.status(202).json(result);

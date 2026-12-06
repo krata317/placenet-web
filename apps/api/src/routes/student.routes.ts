@@ -5,10 +5,11 @@ import {
   class12Schema,
   experienceSchema,
   paginationSchema,
-  postgradSchema,
   profileUpdateSchema,
   skillSelectionSchema,
-  undergradSchema,
+  ongoingSchema,
+  minorSchema,
+  studentSetupSchema,
 } from '@placenet/shared';
 import { studentService } from '../services/student.service';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
@@ -16,7 +17,7 @@ import { currentInstituteId, currentUser, requireAuth, requireRole } from '../mi
 import { badRequest } from '../lib/errors';
 
 const educationLevelSchema = z.object({
-  level: z.enum(['CLASS_10', 'CLASS_12', 'UNDERGRAD', 'POSTGRAD']),
+  level: z.enum(['CLASS_10', 'CLASS_12', 'ONGOING', 'MINOR']),
 });
 
 const notificationParamsSchema = z.object({ id: z.string().min(1) });
@@ -40,7 +41,7 @@ studentRouter.put(
     const profile = await studentService.updateProfile(currentUser(req).id, currentInstituteId(req), {
       fullName: body.fullName,
       dateOfBirth: body.dateOfBirth ?? null,
-      gender: body.gender ?? null,
+      gender: body.gender,
       phone: body.phone ?? null,
       city: body.city ?? null,
       state: body.state ?? null,
@@ -48,15 +49,32 @@ studentRouter.put(
       github: body.github ?? null,
       portfolio: body.portfolio ?? null,
       resumeUrl: body.resumeUrl,
-      activeBacklogs: body.activeBacklogs,
+    });
+    res.json({ profile });
+  }),
+);
+
+/** The one-time setup the app forces on the first sign-in after approval. */
+studentRouter.post(
+  '/me/setup',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(studentSetupSchema, req.body);
+    const profile = await studentService.completeSetup(currentUser(req).id, currentInstituteId(req), {
+      gender: body.gender,
+      resumeUrl: body.resumeUrl,
+      courseId: body.courseId,
+      minorCourseId: body.minorCourseId,
+      class10: body.class10,
+      class12: body.class12,
+      course: body.course,
+      minor: body.minor,
     });
     res.json({ profile });
   }),
 );
 
 studentRouter.put(
-  '/me/education/:level',
-  asyncHandler(async (req, res) => {
+  '/me/education/:level',  asyncHandler(async (req, res) => {
     const { level } = parseBody(educationLevelSchema, req.params);
     const raw = req.body ?? {};
 
@@ -65,10 +83,10 @@ studentRouter.put(
       profile = await studentService.upsertEducation(currentUser(req).id, currentInstituteId(req), level, parseBody(class10Schema, raw));
     } else if (level === 'CLASS_12') {
       profile = await studentService.upsertEducation(currentUser(req).id, currentInstituteId(req), level, parseBody(class12Schema, raw));
-    } else if (level === 'UNDERGRAD') {
-      profile = await studentService.upsertEducation(currentUser(req).id, currentInstituteId(req), level, parseBody(undergradSchema, raw));
+    } else if (level === 'ONGOING') {
+      profile = await studentService.upsertEducation(currentUser(req).id, currentInstituteId(req), level, parseBody(ongoingSchema, raw));
     } else {
-      profile = await studentService.upsertEducation(currentUser(req).id, currentInstituteId(req), level, parseBody(postgradSchema, raw));
+      profile = await studentService.upsertEducation(currentUser(req).id, currentInstituteId(req), level, parseBody(minorSchema, raw));
     }
 
     res.json({ profile });
@@ -79,8 +97,8 @@ studentRouter.delete(
   '/me/education/:level',
   asyncHandler(async (req, res) => {
     const { level } = parseBody(educationLevelSchema, req.params);
-    if (level === 'CLASS_10' || level === 'CLASS_12' || level === 'UNDERGRAD') {
-      throw badRequest('Class 10, Class 12 and undergraduate records are required for placement eligibility. Update them instead of deleting.');
+    if (level !== 'MINOR') {
+      throw badRequest('Class 10, Class 12 and your course are required for placement eligibility. Update them instead of deleting.');
     }
     const profile = await studentService.deleteEducation(currentUser(req).id, currentInstituteId(req), level);
     res.json({ profile });

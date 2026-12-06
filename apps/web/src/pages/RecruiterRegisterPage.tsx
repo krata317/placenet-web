@@ -1,33 +1,43 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { MailCheck } from 'lucide-react';
-import type { RegistrationStartResult } from '@placenet/shared';
+import { CheckCircle2 } from 'lucide-react';
+import type { RegistrationStartResult, RegistrationSubmitResult, RegistrationVerifyResult } from '@placenet/shared';
 import { Alert, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/form';
+import { Field, Input, PasswordInput, Textarea } from '@/components/ui/form';
 import { OtpInput } from '@/components/ui/otp-input';
 import { AuthShell } from '@/components/shared/AuthShell';
 import { StepTrail } from '@/components/shared/StepTrail';
 import { api, errorMessage } from '@/lib/api';
 
-type Step = 'details' | 'code' | 'sent';
+type Step = 'details' | 'code' | 'request' | 'sent';
 
-const steps = ['Company', 'Verify email', 'Finish'];
+const steps = ['Your company', 'Verify email', 'Send request'];
 
 /**
- * Recruiter sign-up. No institute is chosen here: a recruiter account is
- * independent and can send requests to any registered institute later.
+ * Recruiter sign-up. One account per company; the Placenet team approves it
+ * before the account can be used.
  */
 export const RecruiterRegisterPage = () => {
   const [step, setStep] = useState<Step>('details');
   const [companyName, setCompanyName] = useState('');
+  const [website, setWebsite] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [pendingId, setPendingId] = useState('');
   const [otp, setOtp] = useState('');
+  const [requestToken, setRequestToken] = useState('');
+  const [description, setDescription] = useState('');
 
   const start = useMutation({
-    mutationFn: () => api.post<RegistrationStartResult>('/registrations/recruiter/start', { companyName, email }),
+    mutationFn: () =>
+      api.post<RegistrationStartResult>('/registrations/recruiter/start', {
+        companyName,
+        website,
+        email,
+        password,
+      }),
     onSuccess: (result) => {
       setPendingId(result.pendingId);
       setStep('code');
@@ -35,40 +45,113 @@ export const RecruiterRegisterPage = () => {
   });
 
   const verify = useMutation({
-    mutationFn: () => api.post('/registrations/recruiter/verify', { pendingId, code: otp }),
-    onSuccess: () => setStep('sent'),
+    mutationFn: () => api.post<RegistrationVerifyResult>('/registrations/recruiter/verify', { pendingId, code: otp }),
+    onSuccess: (result) => {
+      setRequestToken(result.requestToken);
+      setStep('request');
+    },
   });
 
   const resend = useMutation({
     mutationFn: () => api.post('/registrations/recruiter/resend', { pendingId }),
   });
 
+  const submit = useMutation({
+    mutationFn: () =>
+      api.post<RegistrationSubmitResult>('/registrations/recruiter/request', {
+        token: requestToken,
+        description: description.trim() === '' ? null : description,
+      }),
+    onSuccess: () => setStep('sent'),
+  });
+
+  const startOver = () => {
+    setStep('details');
+    setOtp('');
+    setRequestToken('');
+    setDescription('');
+  };
+
   if (step === 'sent') {
     return (
       <AuthShell
-        title="Check your inbox"
-        subtitle={`We sent a registration link to ${email}.`}
+        title="Request sent"
+        subtitle={`We are reviewing ${companyName}.`}
         footer={
           <p>
-            Wrong address?{' '}
-            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setStep('details')}>
+            Already approved?{' '}
+            <Link to="/login" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+              Sign in
+            </Link>
+          </p>
+        }
+      >
+        <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-muted/30 px-6 py-10 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10 text-success">
+            <CheckCircle2 className="h-5 w-5" />
+          </span>
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-foreground">The Placenet team has your request</p>
+            <p className="mx-auto max-w-sm text-[13px] leading-relaxed text-muted-foreground">
+              We will email {email} as soon as it is decided. If it is approved, sign in with that address and the
+              password you just chose.
+            </p>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (step === 'request') {
+    return (
+      <AuthShell
+        title="Send your request"
+        subtitle="Tell the Placenet team what your company hires for."
+        footer={
+          <p>
+            Wrong details?{' '}
+            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={startOver}>
               Start again
             </button>
           </p>
         }
       >
         <StepTrail steps={steps} current={2} />
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-muted/30 px-6 py-10 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10 text-success">
-            <MailCheck className="h-5 w-5" />
-          </span>
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-foreground">Email verified</p>
-            <p className="mx-auto max-w-xs text-[13px] leading-relaxed text-muted-foreground">
-              Open the link to choose your username and password and finish setting up your account.
-            </p>
+        <form
+          className="space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit.mutate();
+          }}
+        >
+          {submit.isError ? <Alert tone="error">{errorMessage(submit.error)}</Alert> : null}
+
+          <div className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-[13px]">
+            <p className="font-medium text-foreground">{companyName}</p>
+            {website ? <p className="text-muted-foreground">{website}</p> : null}
+            <p className="mt-1 text-muted-foreground">{email}</p>
           </div>
-        </div>
+
+          <Field
+            label="Anything we should know?"
+            htmlFor="description"
+            hint="Optional — the roles you hire for, your website, or a contact person."
+          >
+            <Textarea
+              id="description"
+              rows={4}
+              value={description}
+              maxLength={1000}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="We hire 20–30 graduates a year for backend and data roles…"
+            />
+          </Field>
+
+          <Button type="submit" size="lg" className="w-full" disabled={submit.isPending}>
+            {submit.isPending ? <Spinner /> : null}
+            Send request
+          </Button>
+        </form>
       </AuthShell>
     );
   }
@@ -80,8 +163,8 @@ export const RecruiterRegisterPage = () => {
         subtitle={`We sent a 6-digit code to ${email}.`}
         footer={
           <p>
-            Wrong address?{' '}
-            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setStep('details')}>
+            Wrong details?{' '}
+            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={startOver}>
               Start again
             </button>
           </p>
@@ -144,8 +227,27 @@ export const RecruiterRegisterPage = () => {
           <Input id="companyName" value={companyName} onChange={(event) => setCompanyName(event.target.value)} autoFocus />
         </Field>
 
+        <Field label="Company website" htmlFor="website" hint="We use it to verify your company." required>
+          <Input
+            id="website"
+            type="url"
+            placeholder="https://example.com"
+            value={website}
+            onChange={(event) => setWebsite(event.target.value)}
+          />
+        </Field>
+
         <Field label="Work email" htmlFor="email" hint="We'll send your verification code here." required>
           <Input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </Field>
+
+        <Field label="Password" htmlFor="password" hint="You will sign in with this once your request is approved." required>
+          <PasswordInput
+            id="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
         </Field>
 
         <Button type="submit" size="lg" className="w-full" disabled={start.isPending}>

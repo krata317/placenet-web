@@ -24,7 +24,7 @@ export const StudentDashboardPage = () => {
   if (dashboard.isError) return <ErrorState message={errorMessage(dashboard.error)} onRetry={() => dashboard.refetch()} />;
 
   const data = dashboard.data as StudentDashboard;
-  const undergrad = data.profile.education.find((item) => item.level === 'UNDERGRAD');
+  const ongoing = data.profile.education.find((item) => item.level === 'ONGOING');
   const class10 = data.profile.education.find((item) => item.level === 'CLASS_10');
   const class12 = data.profile.education.find((item) => item.level === 'CLASS_12');
   const firstName = data.profile.fullName.split(' ')[0];
@@ -138,13 +138,13 @@ export const StudentDashboardPage = () => {
               </span>
               <div className="min-w-0 text-[13px]">
                 <p className="font-medium text-foreground">
-                  {undergrad ? undergrad.courseName ?? 'Course not set' : 'Undergraduate details not added'}
+                  {ongoing ? ongoing.courseName ?? 'Course not set' : 'Course not added yet'}
                 </p>
-                {undergrad ? (
+                {ongoing ? (
                   <p className="text-muted-foreground">
-                    {undergrad.institution ?? 'Institution not set'} ·{' '}
-                    {scoreText(undergrad.scoreType, undergrad.scoreValue, undergrad.scoreScale)} ·{' '}
-                    {undergrad.passingYear ?? '—'}
+                    {scoreText(ongoing.scoreType, ongoing.scoreValue, ongoing.scoreScale)} ·{' '}
+                    {ongoing.passingYear ?? '—'}
+                    {ongoing.activeBacklogs !== null ? ` · ${ongoing.activeBacklogs} backlog(s)` : ''}
                   </p>
                 ) : null}
                 <p className="mt-1 text-muted-foreground">
@@ -164,8 +164,8 @@ export const StudentDashboardPage = () => {
                   {experienceCount === 1 ? 'experience' : 'experiences'}
                 </p>
                 <p className="text-muted-foreground">
-                  Active backlogs:{' '}
-                  {data.profile.activeBacklogs === null ? 'not reported' : data.profile.activeBacklogs}
+                  Backlogs:{' '}
+                  {ongoing && ongoing.activeBacklogs !== null ? ongoing.activeBacklogs : 'not reported'}
                 </p>
               </div>
             </div>

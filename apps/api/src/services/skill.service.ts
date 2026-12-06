@@ -1,6 +1,6 @@
 import { skillRepository, type SkillRow } from '../repositories/skill.repository';
 import { conflict, notFound } from '../lib/errors';
-import { isConstraintError } from '../db/neo4j';
+import { isConstraintError } from '../db/pool';
 import { normalizeSkillKey } from '../lib/ids';
 
 export const skillService = {

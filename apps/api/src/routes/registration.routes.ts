@@ -1,29 +1,37 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  instituteRegisterCompleteSchema,
   instituteRegisterStartSchema,
   otpVerifySchema,
-  recruiterRegisterCompleteSchema,
   recruiterRegisterStartSchema,
+  registrationRequestSchema,
   resendOtpSchema,
 } from '@placenet/shared';
 import { registrationService } from '../services/registration.service';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
 import { registerLimiter, verificationLimiter } from '../middleware/rateLimit';
-import { findInstitution } from '../data/aishe';
-
-const tokenQuery = z.object({ token: z.string().trim().min(20, 'This link is not valid') });
+import { instituteRepository } from '../repositories/institute.repository';
+import { searchInstitutions } from '../data/aishe';
 
 export const registrationRouter = Router();
 
-/** Public AISHE lookup so the form can show the official record while typing. */
+/**
+ * Public institute search over the bundled AISHE directory. It powers the
+ * picker on the registration form; results say whether the institute is
+ * already on Placenet so the applicant is not sent down a dead end.
+ */
 registrationRouter.get(
-  '/institutions/lookup',
+  '/institutions/search',
   asyncHandler(async (req, res) => {
-    const query = parseQuery(z.object({ code: z.string().trim().max(20).default('') }), req.query);
-    const institution = findInstitution(query.code);
-    res.json({ institution });
+    const query = parseQuery(
+      z.object({ q: z.string().trim().max(120).default(''), limit: z.coerce.number().int().min(1).max(20).default(20) }),
+      req.query,
+    );
+    const matches = searchInstitutions(query.q, query.limit);
+    const registered = await instituteRepository.registeredAisheCodes(matches.map((item) => item.aisheCode));
+    res.json({
+      items: matches.map((item) => ({ ...item, registered: registered.has(item.aisheCode) })),
+    });
   }),
 );
 
@@ -32,7 +40,11 @@ registrationRouter.post(
   registerLimiter,
   asyncHandler(async (req, res) => {
     const body = parseBody(instituteRegisterStartSchema, req.body);
-    const result = await registrationService.startInstitute({ aisheCode: body.aisheCode, email: body.email });
+    const result = await registrationService.startInstitute({
+      aisheCode: body.aisheCode,
+      email: body.email,
+      password: body.password,
+    });
     res.status(201).json(result);
   }),
 );
@@ -55,12 +67,27 @@ registrationRouter.post(
   }),
 );
 
+/** The request itself, sent with the token from the verified email step. */
+registrationRouter.post(
+  '/institute/request',
+  verificationLimiter,
+  asyncHandler(async (req, res) => {
+    const body = parseBody(registrationRequestSchema, req.body);
+    res.status(201).json(await registrationService.submitRequest({ token: body.token, description: body.description ?? null }));
+  }),
+);
+
 registrationRouter.post(
   '/recruiter/start',
   registerLimiter,
   asyncHandler(async (req, res) => {
     const body = parseBody(recruiterRegisterStartSchema, req.body);
-    const result = await registrationService.startRecruiter({ companyName: body.companyName, email: body.email });
+    const result = await registrationService.startRecruiter({
+      companyName: body.companyName,
+      website: body.website ?? null,
+      email: body.email,
+      password: body.password,
+    });
     res.status(201).json(result);
   }),
 );
@@ -83,46 +110,11 @@ registrationRouter.post(
   }),
 );
 
-/** Reads the link without consuming it, so the form can render. */
-registrationRouter.get(
-  '/link',
-  asyncHandler(async (req, res) => {
-    const query = parseQuery(tokenQuery, req.query);
-    res.json(await registrationService.getLinkInfo(query.token));
-  }),
-);
-
 registrationRouter.post(
-  '/institute/complete',
+  '/recruiter/request',
   verificationLimiter,
   asyncHandler(async (req, res) => {
-    const body = parseBody(instituteRegisterCompleteSchema, req.body);
-    const result = await registrationService.completeInstitute({
-      token: body.token,
-      fullName: body.fullName,
-      username: body.username,
-      password: body.password,
-      contactPhone: body.contactPhone ?? null,
-      website: body.website ?? null,
-    });
-    res.status(201).json(result);
-  }),
-);
-
-registrationRouter.post(
-  '/recruiter/complete',
-  verificationLimiter,
-  asyncHandler(async (req, res) => {
-    const body = parseBody(recruiterRegisterCompleteSchema, req.body);
-    const result = await registrationService.completeRecruiter({
-      token: body.token,
-      contactPersonName: body.contactPersonName,
-      contactPhone: body.contactPhone,
-      username: body.username,
-      password: body.password,
-      website: body.website ?? null,
-      description: body.description ?? null,
-    });
-    res.status(201).json(result);
+    const body = parseBody(registrationRequestSchema, req.body);
+    res.status(201).json(await registrationService.submitRequest({ token: body.token, description: body.description ?? null }));
   }),
 );

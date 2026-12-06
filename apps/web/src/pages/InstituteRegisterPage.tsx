@@ -1,63 +1,55 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { MailCheck, MapPin } from 'lucide-react';
-import type { InstitutionLookup, RegistrationStartResult } from '@placenet/shared';
+import { CheckCircle2, MailCheck } from 'lucide-react';
+import type { RegistrationStartResult, RegistrationSubmitResult, RegistrationVerifyResult } from '@placenet/shared';
 import { Alert, Spinner } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/form';
+import { Field, Input, PasswordInput, Textarea } from '@/components/ui/form';
 import { OtpInput } from '@/components/ui/otp-input';
 import { AuthShell } from '@/components/shared/AuthShell';
+import { InstitutePicker, type PickerOption } from '@/components/shared/InstitutePicker';
 import { StepTrail } from '@/components/shared/StepTrail';
+import { useInstituteDirectory } from '@/hooks/useDirectory';
 import { api, errorMessage } from '@/lib/api';
 
-type Step = 'details' | 'code' | 'sent';
+type Step = 'details' | 'code' | 'request' | 'sent';
 
-const steps = ['Institution', 'Verify email', 'Finish'];
+const steps = ['Your institute', 'Verify email', 'Send request'];
 
 /**
- * Institute sign-up in two steps: the AISHE code is checked against the bundled
- * directory first, then the contact mailbox is verified with a one-time code.
- * Nothing is created until the emailed single-use link is completed.
+ * Institute sign-up. The institute is chosen from the official AISHE directory,
+ * the mailbox is verified, and the request then waits for the Placenet team.
+ * No account exists until that request is approved.
  */
 export const InstituteRegisterPage = () => {
   const [step, setStep] = useState<Step>('details');
-  const [aisheCode, setAisheCode] = useState('');
+  const [selected, setSelected] = useState<PickerOption | null>(null);
+  const [query, setQuery] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [pendingId, setPendingId] = useState('');
   const [otp, setOtp] = useState('');
-  const [lookup, setLookup] = useState<InstitutionLookup | null>(null);
-  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [requestToken, setRequestToken] = useState('');
+  const [description, setDescription] = useState('');
 
-  // Show the official record as soon as a complete-looking code is typed.
-  useEffect(() => {
-    const code = aisheCode.trim();
-    if (code.length < 4) {
-      setLookup(null);
-      setLookupError(null);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      api
-        .get<{ institution: InstitutionLookup | null }>(`/registrations/institutions/lookup?code=${encodeURIComponent(code)}`)
-        .then((result) => {
-          if (cancelled) return;
-          setLookup(result.institution);
-          setLookupError(result.institution ? null : "We couldn't find that code. Check it and try again.");
-        })
-        .catch(() => {
-          if (!cancelled) setLookupError("We couldn't check that code right now.");
-        });
-    }, 350);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [aisheCode]);
+  const directory = useInstituteDirectory(query);
+
+  const options: PickerOption[] = (directory.data ?? []).map((institution) => ({
+    key: institution.aisheCode,
+    name: institution.name,
+    meta: `${institution.district}, ${institution.state} · ${institution.aisheCode}`,
+    disabled: institution.registered,
+    note: institution.registered ? 'already on Placenet' : undefined,
+  }));
 
   const start = useMutation({
-    mutationFn: () => api.post<RegistrationStartResult>('/registrations/institute/start', { aisheCode, email }),
+    mutationFn: () =>
+      api.post<RegistrationStartResult>('/registrations/institute/start', {
+        aisheCode: selected?.key,
+        email,
+        password,
+      }),
     onSuccess: (result) => {
       setPendingId(result.pendingId);
       setStep('code');
@@ -65,40 +57,113 @@ export const InstituteRegisterPage = () => {
   });
 
   const verify = useMutation({
-    mutationFn: () => api.post('/registrations/institute/verify', { pendingId, code: otp }),
-    onSuccess: () => setStep('sent'),
+    mutationFn: () => api.post<RegistrationVerifyResult>('/registrations/institute/verify', { pendingId, code: otp }),
+    onSuccess: (result) => {
+      setRequestToken(result.requestToken);
+      setStep('request');
+    },
   });
 
   const resend = useMutation({
     mutationFn: () => api.post('/registrations/institute/resend', { pendingId }),
   });
 
+  const submit = useMutation({
+    mutationFn: () =>
+      api.post<RegistrationSubmitResult>('/registrations/institute/request', {
+        token: requestToken,
+        description: description.trim() === '' ? null : description,
+      }),
+    onSuccess: () => setStep('sent'),
+  });
+
+  const startOver = () => {
+    setStep('details');
+    setOtp('');
+    setRequestToken('');
+    setDescription('');
+  };
+
   if (step === 'sent') {
     return (
       <AuthShell
-        title="Check your inbox"
-        subtitle={`We sent a registration link to ${email}.`}
+        title="Request sent"
+        subtitle={`We are reviewing ${selected?.name ?? 'your institute'}.`}
         footer={
           <p>
-            Wrong address?{' '}
-            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setStep('details')}>
+            Already approved?{' '}
+            <Link to="/login" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+              Sign in
+            </Link>
+          </p>
+        }
+      >
+        <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-muted/30 px-6 py-10 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10 text-success">
+            <CheckCircle2 className="h-5 w-5" />
+          </span>
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-foreground">The Placenet team has your request</p>
+            <p className="mx-auto max-w-sm text-[13px] leading-relaxed text-muted-foreground">
+              We will email {email} as soon as it is decided. If it is approved, sign in with that address and the
+              password you just chose.
+            </p>
+          </div>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (step === 'request') {
+    return (
+      <AuthShell
+        title="Send your request"
+        subtitle="Tell the Placenet team anything that helps them verify your institute."
+        footer={
+          <p>
+            Wrong details?{' '}
+            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={startOver}>
               Start again
             </button>
           </p>
         }
       >
         <StepTrail steps={steps} current={2} />
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-muted/30 px-6 py-10 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10 text-success">
-            <MailCheck className="h-5 w-5" />
-          </span>
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-foreground">Email verified</p>
-            <p className="mx-auto max-w-xs text-[13px] leading-relaxed text-muted-foreground">
-              Open the link to create your administrator account and set up the placement workspace.
-            </p>
+        <form
+          className="space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit.mutate();
+          }}
+        >
+          {submit.isError ? <Alert tone="error">{errorMessage(submit.error)}</Alert> : null}
+
+          <div className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-[13px]">
+            <p className="font-medium text-foreground">{selected?.name}</p>
+            <p className="text-muted-foreground">{selected?.meta}</p>
+            <p className="mt-1 text-muted-foreground">{email}</p>
           </div>
-        </div>
+
+          <Field
+            label="Anything we should know?"
+            htmlFor="description"
+            hint="Optional — for example, who you are at the institute and how to reach you."
+          >
+            <Textarea
+              id="description"
+              rows={4}
+              value={description}
+              maxLength={1000}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="I am the placement officer for the 2027 batch…"
+            />
+          </Field>
+
+          <Button type="submit" size="lg" className="w-full" disabled={submit.isPending}>
+            {submit.isPending ? <Spinner /> : null}
+            Send request
+          </Button>
+        </form>
       </AuthShell>
     );
   }
@@ -110,8 +175,8 @@ export const InstituteRegisterPage = () => {
         subtitle={`We sent a 6-digit code to ${email}.`}
         footer={
           <p>
-            Wrong address?{' '}
-            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setStep('details')}>
+            Wrong details?{' '}
+            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={startOver}>
               Start again
             </button>
           </p>
@@ -150,7 +215,7 @@ export const InstituteRegisterPage = () => {
   return (
     <AuthShell
       title="Bring your institute to Placenet"
-      subtitle="Confirm your institution, then your email. It takes about two minutes."
+      subtitle="Find your institute, confirm your email, then send the request."
       footer={
         <p>
           Already registered?{' '}
@@ -170,43 +235,42 @@ export const InstituteRegisterPage = () => {
       >
         {start.isError ? <Alert tone="error">{errorMessage(start.error)}</Alert> : null}
 
-        <Field label="AISHE code" htmlFor="aisheCode" hint="You'll find it on your AISHE certificate." required>
-          <Input
-            id="aisheCode"
-            value={aisheCode}
-            onChange={(event) => setAisheCode(event.target.value.toUpperCase())}
-            placeholder="C-6560"
-            autoComplete="off"
-            spellCheck={false}
-            className="font-mono tracking-wide"
-            autoFocus
-          />
-        </Field>
-
-        {lookup ? (
-          <div className="flex items-start gap-3 rounded-xl border border-success/25 bg-success/[0.07] px-4 py-3">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-success/15 text-success">
-              <MapPin className="h-3.5 w-3.5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-[13px] font-medium text-foreground">{lookup.name}</p>
-              <p className="text-[12px] text-muted-foreground">
-                {lookup.district}, {lookup.state} · {lookup.aisheCode}
-              </p>
-            </div>
-          </div>
-        ) : lookupError ? (
-          <p className="text-xs font-medium text-destructive">{lookupError}</p>
-        ) : null}
+        <InstitutePicker
+          id="institute"
+          options={options}
+          selected={selected}
+          onSelect={setSelected}
+          onQueryChange={setQuery}
+          isLoading={directory.isFetching}
+        />
 
         <Field label="Placement cell email" htmlFor="email" hint="We'll send your verification code here." required>
           <Input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
         </Field>
 
-        <Button type="submit" size="lg" className="w-full" disabled={start.isPending || !lookup}>
+        <Field
+          label="Password"
+          htmlFor="password"
+          hint="You will sign in with this once your request is approved."
+          required
+        >
+          <PasswordInput
+            id="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </Field>
+
+        <Button type="submit" size="lg" className="w-full" disabled={start.isPending || !selected}>
           {start.isPending ? <Spinner /> : null}
           Send code
         </Button>
+
+        <p className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+          <MailCheck className="h-3.5 w-3.5" />
+          The institute must already be in the AISHE directory.
+        </p>
       </form>
     </AuthShell>
   );

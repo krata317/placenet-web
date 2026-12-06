@@ -22,9 +22,9 @@ const rolePayload = (skillIds: string[], overrides: Record<string, unknown> = {}
     ...emptyCriteria(),
     minClass10Percentage: 60,
     minClass12Percentage: 60,
-    undergradScoreType: 'CGPA',
-    minUndergradScore: 7,
-    undergradScoreScale: 10,
+    courseScoreType: 'CGPA',
+    minCourseScore: 7,
+    courseScoreScale: 10,
     maxActiveBacklogs: 1,
     skillMode: 'ANY',
     optionalSkillIds: skillIds,
@@ -45,7 +45,6 @@ async function completeProfile(
     phone: '9876500001',
     city: 'Bengaluru',
     state: 'Karnataka',
-    activeBacklogs: options.backlogs ?? 0,
   });
   await student.client.put('/api/student/me/education/CLASS_10', { board: 'CBSE', passingYear: 2020, scoreValue: 88 });
   if (options.class12 !== null) {
@@ -56,13 +55,11 @@ async function completeProfile(
       scoreValue: options.class12 ?? 84,
     });
   }
-  await student.client.put('/api/student/me/education/UNDERGRAD', {
+  await student.client.put('/api/student/me/education/ONGOING', {
     courseId: options.courseId,
-    institution: 'Northfield Institute of Technology',
     passingYear: 2026,
-    scoreType: 'CGPA',
     scoreValue: options.cgpa ?? 8.4,
-    scoreScale: 10,
+    activeBacklogs: options.backlogs ?? 0,
   });
   if (skillIds.length > 0) {
     await student.client.put('/api/student/me/skills', { skillIds });
@@ -80,7 +77,7 @@ interface Pipeline {
 }
 
 async function buildPipeline(): Promise<Pipeline> {
-  const institute = await createInstituteFixture();
+  const institute = await createInstituteFixture({ scoreType: 'CGPA', scoreScale: 10 });
   const recruiter = await createRecruiterFixture();
 
   const skill = await institute.client.post('/api/institute/skills', { name: 'JavaScript' });
@@ -152,7 +149,7 @@ describeDb('hiring request pipeline', () => {
     expect(strong?.eligible).toBe(true);
     expect(weak?.eligible).toBe(false);
     expect(weak?.checks.find((check) => check.key === 'class12')?.status).toBe('MISSING');
-    expect(weak?.checks.find((check) => check.key === 'undergradScore')?.status).toBe('FAIL');
+    expect(weak?.checks.find((check) => check.key === 'courseScore')?.status).toBe('FAIL');
   });
 
   it('returns the recruiter and request context the shortlist page renders', async () => {

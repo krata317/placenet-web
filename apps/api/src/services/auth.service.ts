@@ -6,10 +6,11 @@ import { instituteRepository } from '../repositories/institute.repository';
 import { banRepository } from '../repositories/ban.repository';
 import { onboardingRepository } from '../repositories/onboarding.repository';
 import { passwordResetRepository } from '../repositories/registration.repository';
+import { registrationRequestRepository } from '../repositories/registrationRequest.repository';
 import { sessionRepository } from '../repositories/session.repository';
 import { hashPassword, verifyPassword } from '../lib/password';
 import { badRequest, conflict, forbidden, gone, unauthorized } from '../lib/errors';
-import { generateToken, hashToken, isExpired, msFromNow, verifyStudentCode } from '../lib/tokens';
+import { generateToken, hashToken, isExpired, msFromNow } from '../lib/tokens';
 import { getCachedUser, setCachedUser } from '../lib/userCache';
 import { env } from '../config/env';
 import { emailService } from './email.service';
@@ -22,12 +23,14 @@ const ROLE_LABEL: Record<Role, string> = {
   STUDENT: 'student',
   RECRUITER: 'recruiter',
   INSTITUTE_ADMIN: 'institute administrator',
+  PLACENET_ADMIN: 'platform administrator',
 };
 
 const TAB_LABEL: Record<Role, string> = {
   STUDENT: 'Student',
   RECRUITER: 'Recruiter',
   INSTITUTE_ADMIN: 'Institute',
+  PLACENET_ADMIN: 'Admin',
 };
 
 const toAuthUser = (account: AccountRow): AuthUser => ({
@@ -35,6 +38,8 @@ const toAuthUser = (account: AccountRow): AuthUser => ({
   role: account.kind,
   email: account.email,
   displayName: account.displayName,
+  // Approval creates the account; the setup that follows is what makes it usable.
+  needsSetup: account.onboardingCompletedAt === null,
   emailNotifications: account.emailNotifications,
   deletionScheduledAt: account.deletionScheduledAt,
   deletionSource: account.deletionSource,
@@ -47,6 +52,8 @@ const toAuthUser = (account: AccountRow): AuthUser => ({
           aisheCode: account.instituteAisheCode ?? '',
           state: account.instituteState ?? '',
           district: account.instituteDistrict ?? '',
+          scoreType: account.instituteScoreType === 'CGPA' ? 'CGPA' : 'PERCENTAGE',
+          scoreScale: account.instituteScoreScale ?? null,
         }
       : null,
 });
@@ -55,30 +62,20 @@ const looksLikeEmail = (value: string): boolean => value.includes('@');
 
 export const authService = {
   /**
-   * Student sign-up. No account is created here: the institute and its shared
-   * code are checked, then a request is filed for an administrator to approve.
-   * The chosen password is stored as a hash on the request so approval can
-   * create the account without asking the student again.
+   * Student join request. No account is created here: the institute reviews the
+   * request first. Gender, resume and academics are collected in the one-time
+   * setup after approval, so they are not part of this payload.
    */
   async submitOnboarding(input: {
     fullName: string;
     rollNumber: string;
     email: string;
     password: string;
-    gender: string;
-    resumeUrl: string;
     instituteId: string;
-    studentCode: string;
   }): Promise<OnboardingSubmitResult> {
     const institute = await instituteRepository.findById(input.instituteId);
     if (!institute || !institute.active) {
       throw badRequest('Choose a registered institute from the list.');
-    }
-
-    if (!verifyStudentCode(institute.id, input.studentCode, institute.studentCodeHash)) {
-      throw badRequest(
-        'That student code does not match this institute. Ask your placement cell for the current code.',
-      );
     }
 
     const email = input.email.trim().toLowerCase();
@@ -110,8 +107,6 @@ export const authService = {
       rollNumber: input.rollNumber.trim(),
       rollNumberKey: key,
       passwordHash: await hashPassword(input.password),
-      gender: input.gender,
-      resumeUrl: input.resumeUrl,
       expiresAt,
     });
 
@@ -144,6 +139,24 @@ export const authService = {
     const candidates = input.role ? accounts.filter((account) => account.kind === input.role) : accounts;
 
     if (candidates.length === 0) {
+      // An institute or recruiter may have a request that was never turned into
+      // an account. Only explain its fate once the password proves ownership.
+      const kind =
+        input.role === 'INSTITUTE_ADMIN' ? 'INSTITUTE' : input.role === 'RECRUITER' ? 'RECRUITER' : null;
+      if (kind && looksLikeEmail(identifier)) {
+        const request = await registrationRequestRepository.findForLogin(identifier.toLowerCase(), kind);
+        if (request && (await verifyPassword(input.password, request.passwordHash))) {
+          if (request.status === 'PENDING') {
+            throw conflict('Your registration request is still waiting for the Placenet team to review it.');
+          }
+          if (request.status === 'REJECTED') {
+            throw forbidden(
+              'Your registration request was not approved. Check the email we sent you, or register again with more detail.',
+            );
+          }
+        }
+      }
+
       // The password may still be right for an account of another type. Only
       // after it checks out do we say which tab to use, so an attacker who does
       // not know the password learns nothing about the address.
@@ -152,8 +165,11 @@ export const authService = {
         if (await verifyPassword(input.password, account.passwordHash)) matches.push(account);
       }
       if (matches.length > 0) {
-        const kind = (matches[0] as AccountRow).kind;
-        throw conflict(`This is a ${ROLE_LABEL[kind]} account. Use the ${TAB_LABEL[kind]} tab to sign in.`);
+        const kindOfMatch = (matches[0] as AccountRow).kind;
+        if (kindOfMatch === 'PLACENET_ADMIN') {
+          throw conflict('This is the platform administrator account. Sign in from the admin sign-in page.');
+        }
+        throw conflict(`This is a ${ROLE_LABEL[kindOfMatch]} account. Use the ${TAB_LABEL[kindOfMatch]} tab to sign in.`);
       }
       await verifyPassword(input.password, DUMMY_HASH);
       throw unauthorized('Email/username or password is incorrect');
@@ -212,12 +228,15 @@ export const authService = {
     }
 
     const token = generateToken();
+    // The platform administrator is the one account that cannot ask anyone for
+    // help, so its link stays valid for a full hour.
+    const ttlMs = role === 'PLACENET_ADMIN' ? 60 * 60 * 1000 : env.passwordResetTtlMs;
     await passwordResetRepository.create({
       tokenHash: hashToken(token),
       accountKind: account.kind,
       accountId: account.id,
       email: account.email,
-      expiresAt: msFromNow(env.passwordResetTtlMs),
+      expiresAt: msFromNow(ttlMs),
     });
 
     try {
@@ -283,6 +302,9 @@ export const authService = {
 
     if (kind === 'STUDENT') {
       throw forbidden('Your placement team manages student accounts. Ask them to restore it.');
+    }
+    if (kind === 'PLACENET_ADMIN') {
+      throw forbidden('The platform administrator account cannot be scheduled for deletion.');
     }
 
     const restored =

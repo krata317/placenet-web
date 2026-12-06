@@ -339,16 +339,16 @@ export const InstituteRoleCandidatesPage = () => {
                           </div>
                           <p className="text-[12px] text-muted-foreground">{candidate.email}</p>
                           <p className="mt-1.5 text-[12px] text-foreground">
-                            {candidate.undergrad
-                              ? `${candidate.undergrad.courseName ?? 'Course not set'} · ${scoreText(
-                                  candidate.undergrad.scoreType,
-                                  candidate.undergrad.scoreValue,
-                                  candidate.undergrad.scoreScale,
-                                )} · ${candidate.undergrad.passingYear ?? '—'}`
+                            {candidate.ongoing
+                              ? `${candidate.ongoing.courseName ?? 'Course not set'} · ${scoreText(
+                                  candidate.ongoing.scoreType,
+                                  candidate.ongoing.scoreValue,
+                                  candidate.ongoing.scoreScale,
+                                )} · ${candidate.ongoing.passingYear ?? '—'}`
                               : 'Academic details not added'}
                           </p>
                           <p className="text-[12px] text-muted-foreground">
-                            Backlogs {candidate.activeBacklogs === null ? '—' : candidate.activeBacklogs} · Experience{' '}
+                            Backlogs {candidate.ongoing?.activeBacklogs === null || candidate.ongoing?.activeBacklogs === undefined ? '—' : candidate.ongoing.activeBacklogs} · Experience{' '}
                             {formatMonths(candidate.experienceMonths)} · {candidate.skills.length}{' '}
                             {candidate.skills.length === 1 ? 'skill' : 'skills'}
                           </p>

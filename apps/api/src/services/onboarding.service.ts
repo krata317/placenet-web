@@ -1,6 +1,6 @@
 import type { OnboardingRequestSummary } from '@placenet/shared';
 import { rollNumberKey } from '@placenet/shared';
-import { isConstraintError } from '../db/neo4j';
+import { isConstraintError } from '../db/pool';
 import { invalidateEvaluation } from '../lib/evaluationCache';
 import { AppError, conflict, notFound } from '../lib/errors';
 import { logger } from '../lib/logger';

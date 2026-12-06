@@ -119,20 +119,9 @@ describeDb('institute administration', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
-      studentCode: institute.studentCode,
     });
     expect(again.status).toBe(202);
-  });
-
-  it('reveals the current institute code to its administrator', async () => {
-    const institute = await createInstituteFixture();
-
-    const revealed = await institute.client.get('/api/institute/settings/student-code');
-    expect(revealed.status).toBe(200);
-    expect(revealed.body.code).toBe(institute.studentCode);
   });
 
   it('exports the student directory as CSV', async () => {

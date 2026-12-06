@@ -2,29 +2,56 @@ import type {
   EducationLevel,
   NotificationPage,
   ProfileCompletion,
+  ScoreType,
   StudentDashboard,
   StudentProfile,
 } from '@placenet/shared';
 import { studentRepository } from '../repositories/student.repository';
 import { skillRepository } from '../repositories/skill.repository';
+import { instituteRepository } from '../repositories/institute.repository';
+import { accountRepository } from '../repositories/account.repository';
 import { courseService } from './course.service';
 import { shortlistRepository } from '../repositories/shortlist.repository';
-import { badRequest, notFound } from '../lib/errors';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
+import { invalidateUser } from '../lib/userCache';
 
 type EducationPayload = Record<string, unknown>;
 
-const educationProps = (level: EducationLevel, payload: EducationPayload, course: { id: string; name: string } | null): Record<string, unknown> => {
+const scoreForInstitute = (
+  institute: { scoreType: ScoreType; scoreScale: number | null },
+  value: number,
+  label: string,
+): { scoreType: ScoreType; scoreValue: number; scoreScale: number | null } => {
+  if (institute.scoreType === 'PERCENTAGE') {
+    if (value > 100) throw badRequest(`${label} cannot be more than 100%`);
+    return { scoreType: 'PERCENTAGE', scoreValue: value, scoreScale: null };
+  }
+  if (!institute.scoreScale) {
+    throw badRequest('Your institute has not set a CGPA scale yet. Ask your placement cell to finish setting it up.');
+  }
+  if (value > institute.scoreScale) {
+    throw badRequest(`${label} cannot be more than ${institute.scoreScale} on your institute's CGPA scale`);
+  }
+  return { scoreType: 'CGPA', scoreValue: value, scoreScale: institute.scoreScale };
+};
+
+const educationProps = (
+  level: EducationLevel,
+  payload: EducationPayload,
+  course: { id: string; name: string } | null,
+  institute: { scoreType: ScoreType; scoreScale: number | null },
+): Record<string, unknown> => {
   if (level === 'CLASS_10') {
     return {
       board: payload.board,
       stream: null,
       courseId: null,
       courseName: null,
-      institution: null,
       passingYear: payload.passingYear,
       scoreType: 'PERCENTAGE',
       scoreValue: payload.scoreValue,
       scoreScale: null,
+      activeBacklogs: null,
     };
   }
   if (level === 'CLASS_12') {
@@ -33,23 +60,22 @@ const educationProps = (level: EducationLevel, payload: EducationPayload, course
       stream: payload.stream,
       courseId: null,
       courseName: null,
-      institution: null,
       passingYear: payload.passingYear,
       scoreType: 'PERCENTAGE',
       scoreValue: payload.scoreValue,
       scoreScale: null,
+      activeBacklogs: null,
     };
   }
+  const label = level === 'MINOR' ? 'Your minor score' : 'Your course score';
   return {
     board: null,
     stream: null,
     courseId: course?.id ?? null,
     courseName: course?.name ?? null,
-    institution: payload.institution,
     passingYear: payload.passingYear,
-    scoreType: payload.scoreType,
-    scoreValue: payload.scoreValue,
-    scoreScale: payload.scoreType === 'CGPA' ? payload.scoreScale : null,
+    ...scoreForInstitute(institute, Number(payload.scoreValue), label),
+    activeBacklogs: payload.activeBacklogs,
   };
 };
 
@@ -78,9 +104,8 @@ export const calculateCompletion = (profile: StudentProfile): ProfileCompletion 
     { label: 'Resume link', done: has(profile.resumeUrl) },
     { label: 'Class 10 details', done: levels.has('CLASS_10') },
     { label: 'Class 12 details', done: levels.has('CLASS_12') },
-    { label: 'Undergraduate details', done: levels.has('UNDERGRAD') },
+    { label: 'Course details', done: levels.has('ONGOING') },
     { label: 'At least one skill', done: profile.skills.length > 0 },
-    { label: 'Active backlog count', done: profile.activeBacklogs !== null },
   ];
 
   const completed = checks.filter((check) => check.done).length;
@@ -107,7 +132,7 @@ export const studentService = {
     payload: {
       fullName: string;
       dateOfBirth: string | null;
-      gender: string | null;
+      gender: string;
       phone: string | null;
       city: string | null;
       state: string | null;
@@ -115,7 +140,6 @@ export const studentService = {
       github: string | null;
       portfolio: string | null;
       resumeUrl: string;
-      activeBacklogs: number | null;
     },
   ): Promise<StudentProfile> {
     const existing = await studentRepository.getProfile(studentId, instituteId);
@@ -135,22 +159,73 @@ export const studentService = {
       github: payload.github,
       portfolio: payload.portfolio,
       resumeUrl: payload.resumeUrl,
-      activeBacklogs: payload.activeBacklogs,
     });
 
     return this.getProfile(studentId, instituteId);
   },
 
+  /**
+   * One academic record. The course's score type and scale always come from the
+   * institute, never from the request, so two students of the same institute can
+   * never report incompatible scores.
+   */
   async upsertEducation(studentId: string, instituteId: string, level: EducationLevel, payload: EducationPayload): Promise<StudentProfile> {
+    const institute = await instituteRepository.findById(instituteId);
+    if (!institute) throw notFound("We couldn't find your institute.");
+
     let course: { id: string; name: string } | null = null;
-    if (level === 'UNDERGRAD' || level === 'POSTGRAD') {
+    if (level === 'ONGOING' || level === 'MINOR') {
       const existing = await studentRepository.getProfile(studentId, instituteId);
       if (!existing) throw notFound("We couldn't find that profile.");
       const current = existing.education.find((record) => record.level === level)?.courseId ?? null;
       const resolved = await courseService.resolveForProfile(instituteId, String(payload.courseId), current);
       course = { id: resolved.id, name: resolved.name };
     }
-    await studentRepository.upsertEducation(studentId, instituteId, level, educationProps(level, payload, course));
+
+    await studentRepository.upsertEducation(studentId, instituteId, level, educationProps(level, payload, course, institute));
+    return this.getProfile(studentId, instituteId);
+  },
+
+  /** The one-time setup: identity, courses and the academic record. */
+  async completeSetup(
+    studentId: string,
+    instituteId: string,
+    input: {
+      gender: string;
+      resumeUrl: string;
+      courseId: string;
+      minorCourseId: string | null;
+      class10: Record<string, unknown>;
+      class12: Record<string, unknown>;
+      course: { passingYear: number; scoreValue: number; activeBacklogs: number };
+      minor: { passingYear: number; scoreValue: number; activeBacklogs: number } | null;
+    },
+  ): Promise<StudentProfile> {
+    const account = await accountRepository.findById('STUDENT', studentId);
+    if (!account || account.instituteId !== instituteId) throw forbidden('This account does not belong to that institute.');
+    if (account.onboardingCompletedAt) throw conflict('Your profile is already set up.');
+
+    await studentRepository.updateProfile(studentId, instituteId, {
+      gender: input.gender,
+      resumeUrl: input.resumeUrl,
+    });
+
+    await this.upsertEducation(studentId, instituteId, 'CLASS_10', input.class10);
+    await this.upsertEducation(studentId, instituteId, 'CLASS_12', input.class12);
+    await this.upsertEducation(studentId, instituteId, 'ONGOING', { courseId: input.courseId, ...input.course });
+
+    if (input.minorCourseId && input.minor) {
+      await this.upsertEducation(studentId, instituteId, 'MINOR', { courseId: input.minorCourseId, ...input.minor });
+    } else {
+      // Setup is the one moment a minor can disappear; later edits use the
+      // dedicated delete endpoint.
+      await studentRepository.deleteEducation(studentId, instituteId, 'MINOR');
+    }
+
+    const completed = await studentRepository.markOnboardingComplete(studentId, instituteId);
+    if (!completed) throw notFound("We couldn't find that profile.");
+    // The session reloads the account on every request from this cache.
+    invalidateUser('STUDENT', studentId);
     return this.getProfile(studentId, instituteId);
   },
 

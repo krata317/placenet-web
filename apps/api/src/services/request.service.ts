@@ -31,6 +31,42 @@ const toRoleInputs = (input: RequestInput): RoleInput[] =>
     criteria: role.criteria,
   }));
 
+/**
+ * A recruiter asks for a minimum score; the score system itself is the
+ * institute's. Filling it here means every role addressed to one institute is
+ * measured in the same units, and the client never has to know the scale.
+ */
+function applyInstituteScoring(
+  institute: { scoreType: 'PERCENTAGE' | 'CGPA'; scoreScale: number | null },
+  roles: RoleInput[],
+): RoleInput[] {
+  return roles.map((role) => {
+    const value = role.criteria.minCourseScore;
+    if (value === null) {
+      return { ...role, criteria: { ...role.criteria, courseScoreType: null, courseScoreScale: null } };
+    }
+    if (institute.scoreType === 'PERCENTAGE' && value > 100) {
+      throw badRequest('A minimum percentage cannot be more than 100');
+    }
+    if (institute.scoreType === 'CGPA') {
+      if (!institute.scoreScale) {
+        throw badRequest('This institute has not set a CGPA scale yet, so a minimum CGPA cannot be checked.');
+      }
+      if (value > institute.scoreScale) {
+        throw badRequest(`A minimum CGPA cannot be more than ${institute.scoreScale} at this institute`);
+      }
+    }
+    return {
+      ...role,
+      criteria: {
+        ...role.criteria,
+        courseScoreType: institute.scoreType,
+        courseScoreScale: institute.scoreType === 'CGPA' ? institute.scoreScale : null,
+      },
+    };
+  });
+}
+
 async function validateCatalogue(instituteId: string, roles: RoleInput[]): Promise<void> {
   const ids = [...new Set(roles.flatMap((role) => [...role.criteria.requiredSkillIds, ...role.criteria.optionalSkillIds]))];
   if (ids.length > 0) {
@@ -109,7 +145,7 @@ export const requestService = {
       throw badRequest('Choose a registered institute for this request.');
     }
 
-    const roles = toRoleInputs(input);
+    const roles = applyInstituteScoring(institute, toRoleInputs(input));
     await validateCatalogue(institute.id, roles);
 
     const requestId = await requestRepository.create({
@@ -146,7 +182,9 @@ export const requestService = {
       throw badRequest('A hiring request needs at least one job role');
     }
 
-    const roles = toRoleInputs(input);
+    const institute = await instituteRepository.findById(existing.instituteId);
+    if (!institute) throw badRequest("That institute is no longer available.");
+    const roles = applyInstituteScoring(institute, toRoleInputs(input));
     await validateCatalogue(existing.instituteId, roles);
     await requestRepository.update({
       requestId,

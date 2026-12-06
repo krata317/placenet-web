@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { class10Schema, class12Schema, postgradSchema, undergradSchema } from '@placenet/shared';
+import { class10Schema, class12Schema, minorSchema, ongoingSchema } from '@placenet/shared';
 import type { EducationLevel, EducationRecord, StudentProfile } from '@placenet/shared';
 import type { ZodTypeAny } from 'zod';
 import { Alert, Spinner } from '@/components/ui/feedback';
@@ -11,49 +11,56 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { api, errorMessage } from '@/lib/api';
 import { applyFieldErrors, resolver } from '@/lib/form';
 import { profileQueryKey, useCourseCatalogue } from '@/hooks/useStudent';
+import { useCurrentUser } from '@/hooks/useAuth';
 import { scoreText } from '@/lib/utils';
 
 type EducationFormValues = {
   board: string;
   stream: string;
   courseId: string;
-  institution: string;
   passingYear: string;
-  scoreType: 'PERCENTAGE' | 'CGPA';
   scoreValue: string;
-  scoreScale: string;
+  activeBacklogs: string;
 };
 
 const schemaFor = (level: EducationLevel): ZodTypeAny => {
   if (level === 'CLASS_10') return class10Schema;
   if (level === 'CLASS_12') return class12Schema;
-  if (level === 'POSTGRAD') return postgradSchema;
-  return undergradSchema;
+  if (level === 'MINOR') return minorSchema;
+  return ongoingSchema;
 };
 
 const toValues = (record: EducationRecord | null): EducationFormValues => ({
   board: record?.board ?? '',
   stream: record?.stream ?? '',
   courseId: record?.courseId ?? '',
-  institution: record?.institution ?? '',
   passingYear: record?.passingYear === null || record?.passingYear === undefined ? '' : String(record.passingYear),
-  scoreType: record?.scoreType ?? 'PERCENTAGE',
   scoreValue: record?.scoreValue === null || record?.scoreValue === undefined ? '' : String(record.scoreValue),
-  scoreScale: record?.scoreScale === null || record?.scoreScale === undefined ? '' : String(record.scoreScale),
+  activeBacklogs:
+    record?.activeBacklogs === null || record?.activeBacklogs === undefined ? '' : String(record.activeBacklogs),
 });
 
+/**
+ * One academic record. The score system (percentage or CGPA) is the institute's
+ * and is applied by the server, so the label changes but there is no choice to
+ * make here.
+ */
 export const EducationForm = ({ level, record }: { level: EducationLevel; record: EducationRecord | null }) => {
   const queryClient = useQueryClient();
+  const { user } = useCurrentUser();
   const isSchool = level === 'CLASS_10' || level === 'CLASS_12';
   const [confirmRemove, setConfirmRemove] = useState(false);
   const courses = useCourseCatalogue();
   const courseList = courses.data ?? [];
 
+  const scoreType = user?.institute?.scoreType ?? 'PERCENTAGE';
+  const scoreScale = user?.institute?.scoreScale ?? null;
+  const scoreLabel = scoreType === 'CGPA' ? (scoreScale ? `CGPA (out of ${scoreScale})` : 'CGPA') : 'Percentage';
+
   const {
     register,
     handleSubmit,
     reset,
-    watch,
     formState: { errors, isDirty },
     setError,
   } = useForm<EducationFormValues>({
@@ -64,8 +71,6 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
   useEffect(() => {
     reset(toValues(record));
   }, [record, reset]);
-
-  const scoreType = watch('scoreType');
 
   const save = useMutation({
     mutationFn: (values: EducationFormValues) => {
@@ -78,11 +83,9 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
           }
         : {
             courseId: values.courseId,
-            institution: values.institution,
             passingYear: values.passingYear,
-            scoreType: values.scoreType,
             scoreValue: values.scoreValue,
-            scoreScale: values.scoreType === 'CGPA' ? values.scoreScale : null,
+            activeBacklogs: values.activeBacklogs,
           };
       return api.put<{ profile: StudentProfile }>(`/student/me/education/${level}`, payload);
     },
@@ -105,10 +108,17 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
     },
   });
 
+  // The course <select> must not mount before its options exist: the browser
+  // resets an unknown value to the first option, and react-hook-form does not
+  // re-apply it when the list arrives.
+  if (!isSchool && courses.isLoading) {
+    return <p className="text-[13px] text-muted-foreground">Loading your institute’s courses…</p>;
+  }
+
   return (
     <form className="space-y-4" onSubmit={handleSubmit((values) => save.mutate(values))} noValidate>
       {isSchool ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Board" htmlFor={`${level}-board`} error={errors.board?.message} required>
             <Input id={`${level}-board`} placeholder="CBSE, ICSE, State board…" {...register('board')} />
           </Field>
@@ -128,88 +138,64 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="Course"
+              label={level === 'MINOR' ? 'Minor course' : 'Course'}
               htmlFor={`${level}-course`}
               error={errors.courseId?.message}
-              hint="The courses your institute offers."
+              hint="From your institute's catalogue."
               required
             >
-              {courses.isLoading ? (
-                <div className="flex h-10 items-center gap-2 rounded-lg border border-input bg-card px-3.5 text-sm text-muted-foreground">
-                  <Spinner /> Loading courses
-                </div>
-              ) : courseList.length === 0 ? (
-                <Select id={`${level}-course`} disabled>
-                  <option value="">No courses added yet</option>
-                </Select>
-              ) : (
-                <Select id={`${level}-course`} {...register('courseId')}>
-                  <option value="" disabled>
-                    Choose your course
+              <Select id={`${level}-course`} {...register('courseId')} disabled={courses.isLoading}>
+                <option value="" disabled>
+                  {courses.isLoading ? 'Loading courses…' : 'Choose your course'}
+                </option>
+                {courseList.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.name}
+                    {course.active ? '' : ' (no longer offered)'}
                   </option>
-                  {courseList.map((course) => (
-                    <option key={course.id} value={course.id}>
-                      {course.name}
-                      {course.active ? '' : ' (no longer offered)'}
-                    </option>
-                  ))}
-                </Select>
-              )}
+                ))}
+              </Select>
             </Field>
-            <Field label="Institution" htmlFor={`${level}-institution`} error={errors.institution?.message} required>
-              <Input id={`${level}-institution`} {...register('institution')} />
-            </Field>
-            <Field
-              label={level === 'UNDERGRAD' ? 'Passing or expected year' : 'Passing year'}
-              htmlFor={`${level}-year`}
-              error={errors.passingYear?.message}
-              required
-            >
+            <Field label="Expected passing year" htmlFor={`${level}-year`} error={errors.passingYear?.message} required>
               <Input id={`${level}-year`} type="number" min={1950} {...register('passingYear')} />
             </Field>
           </div>
 
-          {!courses.isLoading && courseList.length === 0 ? (
-            <Alert tone="warning" title="Your institute hasn't added any courses yet">
-              Ask your placement cell to add the courses it offers. You can save the rest of this section once they do.
-            </Alert>
-          ) : null}
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Score type" htmlFor={`${level}-type`} error={errors.scoreType?.message} required>
-              <Select id={`${level}-type`} {...register('scoreType')}>
-                <option value="PERCENTAGE">Percentage</option>
-                <option value="CGPA">CGPA</option>
-              </Select>
-            </Field>
-            <Field
-              label={scoreType === 'CGPA' ? 'CGPA' : 'Percentage'}
-              htmlFor={`${level}-score`}
-              error={errors.scoreValue?.message}
-              required
-            >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={scoreLabel} htmlFor={`${level}-score`} error={errors.scoreValue?.message} required>
               <Input
                 id={`${level}-score`}
                 type="number"
                 step="0.01"
                 min={0}
-                max={scoreType === 'CGPA' ? undefined : 100}
+                max={scoreType === 'CGPA' ? scoreScale ?? undefined : 100}
                 {...register('scoreValue')}
               />
             </Field>
-            {scoreType === 'CGPA' ? (
-              <Field label="CGPA scale" htmlFor={`${level}-scale`} error={errors.scoreScale?.message} hint="e.g. 10 or 4" required>
-                <Input id={`${level}-scale`} type="number" step="0.1" min={1} {...register('scoreScale')} />
-              </Field>
-            ) : null}
+            <Field
+              label="Active backlogs"
+              htmlFor={`${level}-backlogs`}
+              error={errors.activeBacklogs?.message}
+              hint="Enter 0 if you have none."
+              required
+            >
+              <Input id={`${level}-backlogs`} type="number" min={0} max={60} {...register('activeBacklogs')} />
+            </Field>
           </div>
+
+          {!courses.isLoading && courseList.length === 0 ? (
+            <Alert tone="warning" title="Your institute hasn't added any courses yet">
+              Ask your placement cell to add the courses it offers. You can save this section once they do.
+            </Alert>
+          ) : null}
         </div>
       )}
 
       {record ? (
         <p className="text-[12px] text-muted-foreground">
-          On file: {scoreText(record.scoreType, record.scoreValue, record.scoreScale)}
+          On file: {record.courseName ?? record.board ?? '—'} · {scoreText(record.scoreType, record.scoreValue, record.scoreScale)}
           {record.passingYear ? ` · ${record.passingYear}` : ''}
+          {record.activeBacklogs !== null ? ` · ${record.activeBacklogs} backlog(s)` : ''}
         </p>
       ) : null}
 
@@ -218,7 +204,7 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
       {remove.isError ? <Alert tone="error">{errorMessage(remove.error)}</Alert> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {level === 'POSTGRAD' && record ? (
+        {level === 'MINOR' && record ? (
           <Button
             variant="ghost"
             className="text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -239,8 +225,8 @@ export const EducationForm = ({ level, record }: { level: EducationLevel; record
       <ConfirmDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
-        title="Remove your postgraduate record?"
-        description="This removes the qualification from your profile. You can add it again later."
+        title="Remove your minor course?"
+        description="This removes the minor course record from your profile. You can add it again later."
         confirmLabel="Remove"
         busy={remove.isPending}
         onConfirm={() => remove.mutate(undefined, { onSuccess: () => setConfirmRemove(false) })}

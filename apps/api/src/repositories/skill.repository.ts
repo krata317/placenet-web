@@ -1,102 +1,110 @@
-import { readOne, readQuery, writeQuery } from '../db/neo4j';
+import { db } from '../db/pool';
+import { iso } from '../lib/rows';
 import { newId, normalizeSkillKey, nowIso } from '../lib/ids';
 import type { SkillRecord } from '@placenet/shared';
 
 export type SkillRow = SkillRecord;
 
 interface SkillQueryRow {
-  skill: Omit<SkillRecord, 'usageCount'>;
-  usageCount: number;
+  id: string;
+  name: string;
+  name_key: string;
+  active: boolean;
+  created_at: Date;
+  updated_at: Date;
+  usage_count: number;
 }
 
 // Skills are per institute: the same name may exist in two institutes, but a
-// single institute cannot hold it twice (enforced by a composite constraint).
-const SKILL_QUERY = `MATCH (k:Skill {instituteId: $instituteId})
-WHERE ($id IS NULL OR k.id = $id)
-  AND ($nameKey IS NULL OR k.nameKey = $nameKey)
-  AND ($ids IS NULL OR k.id IN $ids)
-  AND ($q = '' OR toLower(k.name) CONTAINS $q)
-  AND ($activeOnly = false OR k.active = true)
-CALL {
-  WITH k
-  OPTIONAL MATCH (:Student)-[sr:HAS_SKILL]->(k)
-  RETURN count(sr) AS studentCount
-}
-CALL {
-  WITH k
-  OPTIONAL MATCH (:JobRole)-[jr:REQUIRES_SKILL|PREFERS_SKILL]->(k)
-  RETURN count(jr) AS roleCount
-}
-RETURN k { .id, .name, .nameKey, .active, .createdAt, .updatedAt } AS skill,
-       (studentCount + roleCount) AS usageCount
-ORDER BY k.name ASC`;
+// single institute cannot hold it twice (unique on institute_id + name_key).
+const SKILL_QUERY = `
+  SELECT k.id, k.name, k.name_key, k.active, k.created_at, k.updated_at,
+         ((SELECT count(*)::int FROM student_skills sk WHERE sk.skill_id = k.id)
+          + (SELECT count(*)::int FROM job_roles j
+              WHERE j.criteria -> 'requiredSkillIds' ? k.id OR j.criteria -> 'optionalSkillIds' ? k.id)) AS usage_count
+    FROM skills k
+   WHERE k.institute_id = $1
+     AND ($2::text IS NULL OR k.id = $2)
+     AND ($3::text IS NULL OR k.name_key = $3)
+     AND ($4::text[] IS NULL OR k.id = ANY($4))
+     AND ($5 = '' OR lower(k.name) LIKE '%' || lower($5) || '%')
+     AND ($6 = false OR k.active = true)
+   ORDER BY k.name ASC
+`;
 
-const defaults = { id: null, nameKey: null, ids: null, q: '', activeOnly: false };
-
-const mapRows = (rows: SkillQueryRow[]): SkillRow[] => rows.map((row) => ({ ...row.skill, usageCount: row.usageCount }));
+const toSkill = (row: SkillQueryRow): SkillRow => ({
+  id: row.id,
+  name: row.name,
+  nameKey: row.name_key,
+  active: row.active !== false,
+  createdAt: iso(row.created_at) as string,
+  updatedAt: iso(row.updated_at ?? row.created_at) as string,
+  usageCount: row.usage_count ?? 0,
+});
 
 export const skillRepository = {
   async list(instituteId: string, params: { q: string; activeOnly: boolean }): Promise<SkillRow[]> {
-    const rows = await readQuery<SkillQueryRow>(SKILL_QUERY, {
-      ...defaults,
-      instituteId,
-      q: params.q,
-      activeOnly: params.activeOnly,
-    });
-    return mapRows(rows);
+    const rows = await db.query<SkillQueryRow>(SKILL_QUERY, [instituteId, null, null, null, params.q, params.activeOnly]);
+    return rows.map(toSkill);
   },
 
   async findById(id: string, instituteId: string): Promise<SkillRow | null> {
-    const rows = await readQuery<SkillQueryRow>(SKILL_QUERY, { ...defaults, instituteId, id });
-    const mapped = mapRows(rows);
-    return mapped[0] ?? null;
+    const rows = await db.query<SkillQueryRow>(SKILL_QUERY, [instituteId, id, null, null, '', false]);
+    return rows[0] ? toSkill(rows[0]) : null;
   },
 
   async findByNameKey(nameKey: string, instituteId: string): Promise<SkillRow | null> {
-    const rows = await readQuery<SkillQueryRow>(SKILL_QUERY, { ...defaults, instituteId, nameKey });
-    const mapped = mapRows(rows);
-    return mapped[0] ?? null;
+    const rows = await db.query<SkillQueryRow>(SKILL_QUERY, [instituteId, null, nameKey, null, '', false]);
+    return rows[0] ? toSkill(rows[0]) : null;
   },
 
   async findManyByIds(ids: string[], instituteId: string): Promise<SkillRow[]> {
     if (ids.length === 0) return [];
-    const rows = await readQuery<SkillQueryRow>(SKILL_QUERY, { ...defaults, instituteId, ids });
-    return mapRows(rows);
+    const rows = await db.query<SkillQueryRow>(SKILL_QUERY, [instituteId, null, null, ids, '', false]);
+    return rows.map(toSkill);
   },
 
   async create(name: string, instituteId: string): Promise<SkillRow> {
     const id = newId('skl');
     const now = nowIso();
     const nameKey = normalizeSkillKey(name);
-    await writeQuery(
-      `MATCH (institute:Institute {id: $instituteId})
-       CREATE (k:Skill {
-         id: $id, name: $name, nameKey: $nameKey, instituteId: $instituteId,
-         active: true, createdAt: $now, updatedAt: $now
-       })
-       CREATE (k)-[:BELONGS_TO]->(institute)`,
-      { id, name, nameKey, instituteId, now },
+    await db.execute(
+      `INSERT INTO skills (id, institute_id, name, name_key, active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, true, $5, $5)`,
+      [id, instituteId, name, nameKey, now],
     );
     return { id, name, nameKey, active: true, createdAt: now, updatedAt: now, usageCount: 0 };
   },
 
   async update(id: string, instituteId: string, changes: { name?: string; active?: boolean }): Promise<boolean> {
-    const props: Record<string, unknown> = {};
+    const params: unknown[] = [id, instituteId];
+    const assignments: string[] = [];
     if (changes.name !== undefined) {
-      props.name = changes.name;
-      props.nameKey = normalizeSkillKey(changes.name);
+      params.push(changes.name);
+      assignments.push(`name = $${params.length}`);
+      params.push(normalizeSkillKey(changes.name));
+      assignments.push(`name_key = $${params.length}`);
     }
-    if (changes.active !== undefined) props.active = changes.active;
-    if (Object.keys(props).length === 0) return false;
-    const rows = await writeQuery<{ id: string }>(
-      'MATCH (k:Skill {id: $id, instituteId: $instituteId}) SET k += $props, k.updatedAt = $now RETURN k.id AS id',
-      { id, instituteId, props, now: nowIso() },
+    if (changes.active !== undefined) {
+      params.push(changes.active);
+      assignments.push(`active = $${params.length}`);
+    }
+    if (assignments.length === 0) return false;
+    params.push(nowIso());
+    assignments.push(`updated_at = $${params.length}`);
+
+    const changed = await db.execute(
+      `UPDATE skills SET ${assignments.join(', ')} WHERE id = $1 AND institute_id = $2`,
+      params,
     );
-    return rows.length > 0;
+    return changed > 0;
   },
 
   async countAll(instituteId: string): Promise<number> {
-    const row = await readOne<{ total: number }>('MATCH (k:Skill {instituteId: $instituteId}) RETURN count(k) AS total', { instituteId });
+    const row = await db.queryOne<{ total: number }>(
+      'SELECT count(*)::int AS total FROM skills WHERE institute_id = $1',
+      [instituteId],
+    );
     return row?.total ?? 0;
   },
 };

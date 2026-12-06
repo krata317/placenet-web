@@ -18,10 +18,16 @@ const accountTypes: { value: Role; label: string }[] = [
 const isRole = (value: string | null): value is Role =>
   value === 'STUDENT' || value === 'RECRUITER' || value === 'INSTITUTE_ADMIN';
 
+/** The platform administrator reaches this page from its own sign-in screen. */
+const isAdminRole = (value: string | null): value is 'PLACENET_ADMIN' => value === 'PLACENET_ADMIN';
+
 export const ForgotPasswordPage = () => {
   const [params] = useSearchParams();
   const initialRole = params.get('role');
-  const [role, setRole] = useState<Role>(isRole(initialRole) ? initialRole : 'STUDENT');
+  const [role, setRole] = useState<Role>(
+    isAdminRole(initialRole) ? 'PLACENET_ADMIN' : isRole(initialRole) ? initialRole : 'STUDENT',
+  );
+  const adminFlow = role === 'PLACENET_ADMIN';
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState<string | null>(null);
 
@@ -66,7 +72,9 @@ export const ForgotPasswordPage = () => {
 
           <div className="space-y-2">
             <p className="text-[13px] font-medium text-foreground">Account type</p>
-            <Segmented value={role} options={accountTypes} onChange={setRole} className="grid w-full grid-cols-3" />
+            {adminFlow ? null : (
+              <Segmented value={role} options={accountTypes} onChange={setRole} className="grid w-full grid-cols-3" />
+            )}
           </div>
 
           <Field label="Email address" htmlFor="email" required>

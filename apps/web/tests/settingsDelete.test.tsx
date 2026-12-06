@@ -37,7 +37,8 @@ const get = vi.fn((path: string) => {
     website: null,
     contactEmail: null,
     contactPhone: null,
-    studentCodeUpdatedAt: null,
+    scoreType: 'PERCENTAGE',
+    scoreScale: null,
   });
 });
 
@@ -78,6 +79,7 @@ const student: AuthUser = {
   emailNotifications: true,
   institute: null,
   deletionScheduledAt: null,
+  needsSetup: false,
   deletionSource: null,
 };
 
@@ -88,8 +90,9 @@ const admin: AuthUser = {
   displayName: 'Placement Admin',
   emailNotifications: true,
   username: 'admin',
-  institute: { id: 'ins_1', name: 'Northfield', aisheCode: 'T-1', state: 'Karnataka', district: 'Bengaluru' },
+  institute: { id: 'ins_1', name: 'Northfield', aisheCode: 'T-1', state: 'Karnataka', district: 'Bengaluru', scoreType: 'PERCENTAGE', scoreScale: null },
   deletionScheduledAt: null,
+  needsSetup: false,
   deletionSource: null,
 };
 

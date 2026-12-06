@@ -7,7 +7,7 @@ import { sessionRepository } from '../repositories/session.repository';
 import { studentRepository } from '../repositories/student.repository';
 import { verifyPassword } from '../lib/password';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
-import { isConstraintError } from '../db/neo4j';
+import { isConstraintError } from '../db/pool';
 import { msFromNow } from '../lib/tokens';
 import { invalidateUser } from '../lib/userCache';
 import { emailService } from './email.service';
@@ -17,6 +17,7 @@ const ROLE_LABEL: Record<Role, string> = {
   STUDENT: 'student',
   RECRUITER: 'recruiter',
   INSTITUTE_ADMIN: 'institute administrator',
+  PLACENET_ADMIN: 'platform administrator',
 };
 
 const GRACE_MS = DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000;
@@ -45,6 +46,9 @@ export const accountDeletionService = {
    * can cancel by signing in again.
    */
   async scheduleOwnDeletion(user: AuthUser, password: string): Promise<DeletionScheduleResult> {
+    if (user.role === 'PLACENET_ADMIN') {
+      throw forbidden('The platform administrator account cannot be deleted.');
+    }
     if (user.role === 'STUDENT') {
       throw forbidden('Student accounts are managed by the placement cell. Ask them to remove your account.');
     }

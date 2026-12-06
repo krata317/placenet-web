@@ -49,7 +49,7 @@ const audiences = [
 const steps = [
   {
     title: 'Verified',
-    body: 'Institutes are matched to the official directory. Recruiters confirm a company mailbox. Students join with a code from their placement cell, and the team approves each request.',
+    body: 'Institutes pick themselves from the official directory and recruiters confirm a company mailbox. Placenet reviews both, and each placement team approves its own students.',
   },
   {
     title: 'Requested',
@@ -66,9 +66,9 @@ const steps = [
 ];
 
 const verification = [
-  { icon: ShieldCheck, label: 'Institutes', body: 'Matched to the official AISHE directory.' },
+  { icon: ShieldCheck, label: 'Institutes', body: 'Found in the official AISHE directory, approved by Placenet.' },
   { icon: Building2, label: 'Recruiters', body: 'Confirmed through a company email address.' },
-  { icon: Users, label: 'Students', body: 'Invited with a code issued by their own placement cell.' },
+  { icon: Users, label: 'Students', body: 'Approved by their own placement cell, with one profile for every round.' },
 ];
 
 export const LandingPage = () => {

@@ -71,6 +71,31 @@ export function findInstitution(input: string): InstitutionRecord | null {
   return load().get(normalizeAisheCode(input)) ?? null;
 }
 
+/**
+ * Name search for the institute picker. The dataset holds ~70,000 entries, so
+ * the scan is done once against lower-cased names and capped at `limit`.
+ * A query that starts a name ranks above one that only contains it.
+ */
+export function searchInstitutions(query: string, limit = 20): InstitutionRecord[] {
+  const needle = query.trim().toLowerCase();
+  if (needle.length < 2) return [];
+
+  const starts: InstitutionRecord[] = [];
+  const contains: InstitutionRecord[] = [];
+  for (const institution of load().values()) {
+    const name = institution.name.toLowerCase();
+    const at = name.indexOf(needle);
+    if (at === -1) continue;
+    if (at === 0) {
+      starts.push(institution);
+      if (starts.length >= limit) break;
+    } else if (contains.length < limit) {
+      contains.push(institution);
+    }
+  }
+  return [...starts, ...contains].slice(0, limit);
+}
+
 export function institutionCount(): number {
   return load().size;
 }

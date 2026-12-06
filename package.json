@@ -2,7 +2,7 @@
   "name": "placenet",
   "private": true,
   "version": "1.0.0",
-  "description": "Placenet - campus placement management portal (React + Express + TypeScript + Neo4j)",
+  "description": "Placenet - campus placement management portal (React + Express + TypeScript + PostgreSQL)",
   "workspaces": [
     "packages/*",
     "apps/*"

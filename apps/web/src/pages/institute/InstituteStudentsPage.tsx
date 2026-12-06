@@ -72,7 +72,7 @@ export const InstituteStudentsPage = () => {
           description={
             query
               ? 'Try a different name or email address.'
-              : 'Share your institute code with students and they will appear here as soon as they register.'
+              : 'Students who ask to join and are approved appear here.'
           }
         />
       ) : (
@@ -103,17 +103,17 @@ export const InstituteStudentsPage = () => {
                     </TD>
                     <TD className="font-mono text-[13px]">{student.rollNumber}</TD>
                     <TD>
-                      {student.undergradCourse ? (
-                        <p>{student.undergradCourse}</p>
+                      {student.courseName ? (
+                        <p>{student.courseName}</p>
                       ) : (
                         <span className="text-[12px] text-muted-foreground">Not added</span>
                       )}
                     </TD>
                     <TD>
                       <p className="tabular-nums">
-                        {scoreText(student.undergradScoreType, student.undergradScoreValue, student.undergradScoreScale)}
+                        {scoreText(student.courseScoreType, student.courseScoreValue, student.courseScoreScale)}
                       </p>
-                      <p className="text-[12px] text-muted-foreground">{student.undergradPassingYear ?? '—'}</p>
+                      <p className="text-[12px] text-muted-foreground">{student.coursePassingYear ?? '—'}</p>
                     </TD>
                     <TD>
                       {student.activeBacklogs === null ? (

@@ -3,19 +3,21 @@ import { logger } from '../lib/logger';
 import { sendMail } from '../email/mailer';
 import {
   accountDeletedEmail,
+  adminNewRequestEmail,
   deletionScheduledEmail,
   hiringRequestInstituteEmail,
   hiringRequestRecruiterEmail,
-  instituteWelcomeEmail,
+
   onboardingApprovedEmail,
   onboardingExpiredEmail,
   onboardingReceivedEmail,
   onboardingRejectedEmail,
   otpEmail,
   passwordResetEmail,
-  recruiterWelcomeEmail,
+
   requestStatusRecruiterEmail,
-  registrationLinkEmail,
+  registrationDecisionEmail,
+  registrationReceivedEmail,
   shortlistStudentEmail,
   studentRemovalConfirmedEmail,
   studentRemovalScheduledEmail,
@@ -56,37 +58,39 @@ export const emailService = {
     await deliver(to, otpEmail({ purpose, otp, expiresInMinutes: Math.round(env.otpTtlMs / 60000) }));
   },
 
-  async sendRegistrationLink(to: string, displayName: string, link: string): Promise<void> {
-    await deliver(
-      to,
-      registrationLinkEmail({ displayName, link, expiresInMinutes: Math.round(env.registrationTokenTtlMs / 60000) }),
-    );
+  async sendRegistrationRequestReceived(params: { to: string; name: string; kind: 'INSTITUTE' | 'RECRUITER' }): Promise<void> {
+    await deliver(params.to, registrationReceivedEmail({ name: params.name, kind: params.kind }));
   },
 
-  async sendInstituteWelcome(params: {
+  /** Approval or rejection, with the admin's remarks. */
+  async sendRegistrationDecision(params: {
     to: string;
-    instituteName: string;
-    username: string;
-    studentCode: string;
+    name: string;
+    kind: 'INSTITUTE' | 'RECRUITER';
+    approved: boolean;
+    remarks: string | null;
   }): Promise<void> {
     await deliver(
       params.to,
-      instituteWelcomeEmail({
-        instituteName: params.instituteName,
-        username: params.username,
-        studentCode: params.studentCode,
+      registrationDecisionEmail({
+        name: params.name,
+        kind: params.kind,
+        approved: params.approved,
+        remarks: params.remarks,
         loginUrl: `${env.appBaseUrl}/login`,
       }),
     );
   },
 
-  async sendRecruiterWelcome(params: { to: string; companyName: string; username: string }): Promise<void> {
+  /** Best effort: a new request is worth an email, but never blocks the request. */
+  async notifyAdminOfRequest(params: { kind: 'INSTITUTE' | 'RECRUITER'; name: string; email: string }): Promise<void> {
     await deliver(
-      params.to,
-      recruiterWelcomeEmail({
-        companyName: params.companyName,
-        username: params.username,
-        loginUrl: `${env.appBaseUrl}/login`,
+      env.PLACENET_ADMIN_EMAIL,
+      adminNewRequestEmail({
+        kind: params.kind,
+        name: params.name,
+        email: params.email,
+        link: `${env.appBaseUrl}/admin/requests`,
       }),
     );
   },

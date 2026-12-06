@@ -1,0 +1,369 @@
+-- Placenet schema.
+--
+-- One account row per sign-in identity, plus one profile table per role. The
+-- profile rows keep their own id so that a deleted account leaves a tombstone
+-- behind for history (a shortlist still points at the student who was invited).
+
+CREATE TABLE accounts (
+  id                      text PRIMARY KEY,
+  role                    text NOT NULL CHECK (role IN ('STUDENT', 'INSTITUTE_ADMIN', 'RECRUITER', 'PLACENET_ADMIN')),
+  email                   text NOT NULL,
+  username                text,
+  password_hash           text NOT NULL,
+  email_notifications     boolean NOT NULL DEFAULT true,
+  -- Null until the account completes the one-time setup after approval.
+  onboarding_completed_at timestamptz,
+  -- Set while the account is scheduled for deletion; null otherwise.
+  deletion_scheduled_at   timestamptz,
+  deletion_source         text CHECK (deletion_source IN ('SELF', 'INSTITUTE', 'INSTITUTE_CLOSED')),
+  deletion_requested_at   timestamptz,
+  deletion_requested_by   text,
+  created_at              timestamptz NOT NULL,
+  updated_at              timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX accounts_email_key_uq ON accounts (lower(email));
+CREATE UNIQUE INDEX accounts_username_key_uq ON accounts (lower(username)) WHERE username IS NOT NULL;
+CREATE INDEX accounts_role_idx ON accounts (role);
+CREATE INDEX accounts_deletion_idx ON accounts (deletion_scheduled_at) WHERE deletion_scheduled_at IS NOT NULL;
+
+CREATE TABLE institutes (
+  id                    text PRIMARY KEY,
+  aishe_code            text,
+  name                  text,
+  state                 text,
+  district              text,
+  website               text,
+  contact_email         text,
+  contact_phone         text,
+  score_type            text NOT NULL DEFAULT 'PERCENTAGE' CHECK (score_type IN ('PERCENTAGE', 'CGPA')),
+  score_scale           double precision CHECK (score_scale IS NULL OR (score_scale > 0 AND score_scale <= 100)),
+  active                boolean NOT NULL DEFAULT true,
+  deletion_scheduled_at timestamptz,
+  deletion_source       text CHECK (deletion_source IN ('SELF', 'INSTITUTE', 'INSTITUTE_CLOSED')),
+  deletion_requested_at timestamptz,
+  deletion_requested_by text,
+  deleted_at            timestamptz,
+  created_at            timestamptz NOT NULL,
+  updated_at            timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX institutes_aishe_uq ON institutes (aishe_code) WHERE aishe_code IS NOT NULL;
+CREATE INDEX institutes_active_idx ON institutes (active) WHERE deleted_at IS NULL;
+
+CREATE TABLE institute_admins (
+  account_id   text PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+  institute_id text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  full_name    text
+);
+
+CREATE INDEX institute_admins_institute_idx ON institute_admins (institute_id);
+
+CREATE TABLE placenet_admins (
+  account_id text PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+  full_name  text
+);
+
+CREATE TABLE recruiters (
+  id                  text PRIMARY KEY,
+  account_id          text UNIQUE REFERENCES accounts (id) ON DELETE SET NULL,
+  company_name        text,
+  company_name_key    text,
+  website             text,
+  contact_person_name text,
+  contact_phone       text,
+  description         text,
+  deleted_at          timestamptz,
+  created_at          timestamptz NOT NULL,
+  updated_at          timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX recruiters_company_key_uq ON recruiters (company_name_key) WHERE company_name_key IS NOT NULL;
+
+CREATE TABLE students (
+  id             text PRIMARY KEY,
+  account_id     text UNIQUE REFERENCES accounts (id) ON DELETE SET NULL,
+  institute_id   text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  full_name      text,
+  roll_number    text,
+  roll_number_key text,
+  date_of_birth  text,
+  gender         text CHECK (gender IS NULL OR gender IN ('MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY')),
+  phone          text,
+  city           text,
+  state          text,
+  linkedin       text,
+  github         text,
+  portfolio      text,
+  resume_url     text,
+  deleted_at     timestamptz,
+  created_at     timestamptz NOT NULL,
+  updated_at     timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX students_roll_uq ON students (institute_id, roll_number_key) WHERE roll_number_key IS NOT NULL;
+CREATE INDEX students_institute_idx ON students (institute_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE courses (
+  id           text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  name         text NOT NULL,
+  name_key     text NOT NULL,
+  active       boolean NOT NULL DEFAULT true,
+  created_at   timestamptz NOT NULL,
+  updated_at   timestamptz NOT NULL,
+  UNIQUE (institute_id, name_key)
+);
+
+CREATE TABLE skills (
+  id           text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  name         text NOT NULL,
+  name_key     text NOT NULL,
+  active       boolean NOT NULL DEFAULT true,
+  created_at   timestamptz NOT NULL,
+  updated_at   timestamptz NOT NULL,
+  UNIQUE (institute_id, name_key)
+);
+
+CREATE TABLE educations (
+  id              text PRIMARY KEY,
+  student_id      text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+  level           text NOT NULL CHECK (level IN ('CLASS_10', 'CLASS_12', 'ONGOING', 'MINOR')),
+  board           text,
+  stream          text,
+  course_id       text REFERENCES courses (id) ON DELETE SET NULL,
+  course_name     text,
+  passing_year    integer,
+  score_type      text CHECK (score_type IS NULL OR score_type IN ('PERCENTAGE', 'CGPA')),
+  score_value     double precision,
+  score_scale     double precision,
+  active_backlogs integer,
+  created_at      timestamptz NOT NULL,
+  updated_at      timestamptz NOT NULL,
+  UNIQUE (student_id, level)
+);
+
+CREATE INDEX educations_course_idx ON educations (course_id);
+
+CREATE TABLE experiences (
+  id           text PRIMARY KEY,
+  student_id   text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+  organization text NOT NULL,
+  job_title    text NOT NULL,
+  start_date   text NOT NULL,
+  end_date     text,
+  is_current   boolean NOT NULL DEFAULT false,
+  description  text,
+  created_at   timestamptz NOT NULL,
+  updated_at   timestamptz NOT NULL
+);
+
+CREATE INDEX experiences_student_idx ON experiences (student_id);
+
+CREATE TABLE student_skills (
+  student_id text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+  skill_id   text NOT NULL REFERENCES skills (id) ON DELETE CASCADE,
+  PRIMARY KEY (student_id, skill_id)
+);
+
+CREATE INDEX student_skills_skill_idx ON student_skills (skill_id);
+
+CREATE TABLE hiring_requests (
+  id                      text PRIMARY KEY,
+  recruiter_id            text NOT NULL REFERENCES recruiters (id) ON DELETE CASCADE,
+  institute_id            text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  title                   text NOT NULL,
+  assessment_instructions text,
+  status                  text NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED')),
+  submitted_at            timestamptz,
+  reviewed_at             timestamptz,
+  review_note             text,
+  reviewed_by_admin_id    text,
+  created_at              timestamptz NOT NULL,
+  updated_at              timestamptz NOT NULL
+);
+
+CREATE INDEX requests_institute_idx ON hiring_requests (institute_id, status);
+CREATE INDEX requests_recruiter_idx ON hiring_requests (recruiter_id, status);
+
+CREATE TABLE job_roles (
+  id              text PRIMARY KEY,
+  request_id      text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
+  institute_id    text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  title           text NOT NULL,
+  description     text NOT NULL,
+  location        text,
+  employment_type text,
+  registration_url text NOT NULL,
+  criteria        jsonb NOT NULL,
+  status          text NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED')),
+  shortlist_status text NOT NULL DEFAULT 'NONE' CHECK (shortlist_status IN ('NONE', 'DRAFT', 'DISPATCHED')),
+  dispatched_at   timestamptz,
+  created_at      timestamptz NOT NULL,
+  updated_at      timestamptz NOT NULL
+);
+
+CREATE INDEX job_roles_request_idx ON job_roles (request_id);
+CREATE INDEX job_roles_institute_idx ON job_roles (institute_id, shortlist_status);
+CREATE INDEX job_roles_criteria_idx ON job_roles USING gin (criteria jsonb_path_ops);
+
+CREATE TABLE review_events (
+  id          text PRIMARY KEY,
+  request_id  text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
+  action      text NOT NULL,
+  from_status text,
+  to_status   text NOT NULL,
+  note        text,
+  actor_role  text NOT NULL,
+  actor_id    text,
+  at          timestamptz NOT NULL
+);
+
+CREATE INDEX review_events_request_idx ON review_events (request_id, at DESC);
+
+-- A shortlist row is also the student's notification once the role is
+-- dispatched: one row per (role, student) instead of a link plus a node.
+CREATE TABLE shortlists (
+  id                     text PRIMARY KEY,
+  role_id                text NOT NULL REFERENCES job_roles (id) ON DELETE CASCADE,
+  student_id             text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+  institute_id           text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  status                 text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'DISPATCHED')),
+  shortlisted_at         timestamptz NOT NULL,
+  dispatched_at          timestamptz,
+  admin_id               text,
+  notification_title     text,
+  notification_message   text,
+  notification_created_at timestamptz,
+  notification_read_at   timestamptz,
+  notification_sent_by   text,
+  UNIQUE (role_id, student_id)
+);
+
+CREATE INDEX shortlists_role_idx ON shortlists (role_id);
+CREATE INDEX shortlists_student_idx ON shortlists (student_id, notification_created_at DESC);
+
+CREATE TABLE sessions (
+  sid        text PRIMARY KEY,
+  data       jsonb NOT NULL,
+  user_id    text,
+  expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX sessions_user_idx ON sessions (user_id);
+CREATE INDEX sessions_expiry_idx ON sessions (expires_at);
+
+CREATE TABLE onboarding_requests (
+  id              text PRIMARY KEY,
+  institute_id    text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  full_name       text NOT NULL,
+  email           text NOT NULL,
+  email_key       text NOT NULL,
+  roll_number     text NOT NULL,
+  roll_number_key text NOT NULL,
+  password_hash   text,
+  status          text NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED')),
+  decision_note   text,
+  decided_by      text,
+  decided_at      timestamptz,
+  -- One open request per address per institute. Released on every decision.
+  pending_key     text,
+  created_at      timestamptz NOT NULL,
+  updated_at      timestamptz NOT NULL,
+  expires_at      timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX onboarding_pending_uq ON onboarding_requests (pending_key) WHERE pending_key IS NOT NULL;
+CREATE INDEX onboarding_institute_idx ON onboarding_requests (institute_id, status);
+CREATE INDEX onboarding_roll_idx ON onboarding_requests (institute_id, roll_number_key);
+CREATE INDEX onboarding_email_idx ON onboarding_requests (institute_id, email_key);
+
+CREATE TABLE email_bans (
+  id           text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  email        text NOT NULL,
+  email_key    text NOT NULL,
+  reason       text,
+  created_at   timestamptz NOT NULL,
+  updated_at   timestamptz NOT NULL,
+  UNIQUE (institute_id, email_key)
+);
+
+CREATE TABLE pending_registrations (
+  id               text PRIMARY KEY,
+  pending_key      text NOT NULL UNIQUE,
+  type             text NOT NULL CHECK (type IN ('INSTITUTE', 'RECRUITER')),
+  email            text NOT NULL,
+  status           text NOT NULL CHECK (status IN ('AWAITING_OTP', 'VERIFIED', 'SUBMITTED')),
+  aishe_code       text,
+  institute_name   text,
+  state            text,
+  district         text,
+  company_name     text,
+  company_name_key text,
+  website          text,
+  password_hash    text,
+  otp_hash         text,
+  otp_expires_at   timestamptz,
+  otp_attempts     integer NOT NULL DEFAULT 0,
+  otp_resends      integer NOT NULL DEFAULT 0,
+  otp_last_sent_at timestamptz,
+  token_hash       text,
+  token_expires_at timestamptz,
+  token_used_at    timestamptz,
+  created_at       timestamptz NOT NULL,
+  updated_at       timestamptz NOT NULL
+);
+
+CREATE INDEX pending_registrations_token_idx ON pending_registrations (token_hash);
+CREATE INDEX pending_registrations_updated_idx ON pending_registrations (updated_at);
+
+CREATE TABLE registration_requests (
+  id               text PRIMARY KEY,
+  kind             text NOT NULL CHECK (kind IN ('INSTITUTE', 'RECRUITER')),
+  email            text NOT NULL,
+  email_key        text NOT NULL,
+  password_hash    text NOT NULL,
+  description      text,
+  institute_name   text,
+  aishe_code       text,
+  state            text,
+  district         text,
+  company_name     text,
+  company_name_key text,
+  website          text,
+  status           text NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+  remarks          text,
+  decided_by       text,
+  decided_at       timestamptz,
+  -- One open request per institute or company. Released on every decision.
+  pending_key      text,
+  created_at       timestamptz NOT NULL,
+  updated_at       timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX registration_requests_pending_uq ON registration_requests (pending_key) WHERE pending_key IS NOT NULL;
+CREATE INDEX registration_requests_status_idx ON registration_requests (status, created_at DESC);
+CREATE INDEX registration_requests_email_idx ON registration_requests (email_key, kind);
+
+CREATE TABLE password_resets (
+  id           text PRIMARY KEY,
+  token_hash   text NOT NULL UNIQUE,
+  account_kind text NOT NULL,
+  account_id   text NOT NULL,
+  email        text NOT NULL,
+  expires_at   timestamptz NOT NULL,
+  used_at      timestamptz,
+  created_at   timestamptz NOT NULL
+);
+
+CREATE INDEX password_resets_account_idx ON password_resets (account_id) WHERE used_at IS NULL;
+
+CREATE TABLE rate_limits (
+  key      text PRIMARY KEY,
+  count    integer NOT NULL,
+  reset_at timestamptz NOT NULL
+);
+
+CREATE INDEX rate_limits_reset_idx ON rate_limits (reset_at);

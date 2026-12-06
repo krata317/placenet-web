@@ -80,7 +80,7 @@ export const passingYearSchema = requiredNumber(MIN_YEAR, MAX_YEAR, 'Passing yea
 // Accounts and sign-in
 // ---------------------------------------------------------------------------
 
-export const roleSchema = z.enum(['STUDENT', 'RECRUITER', 'INSTITUTE_ADMIN']);
+export const roleSchema = z.enum(['STUDENT', 'RECRUITER', 'INSTITUTE_ADMIN', 'PLACENET_ADMIN']);
 
 /**
  * Sign-in accepts an email address or a username. Students only have an email;
@@ -136,17 +136,21 @@ export const companyNameSchema = z
   .transform(normalizeCompanyName);
 
 // ---------------------------------------------------------------------------
-// Two-step registration (OTP, then a single-use link)
+// Registration: create an account, verify the mailbox, then ask to be let in
 // ---------------------------------------------------------------------------
 
 export const instituteRegisterStartSchema = z.object({
   aisheCode: aisheCodeSchema,
   email: emailSchema,
+  password: passwordSchema,
 });
 
 export const recruiterRegisterStartSchema = z.object({
   companyName: companyNameSchema,
+  // The brief asks for it: it is how the Placenet team checks the company.
+  website: httpUrlSchema,
   email: emailSchema,
+  password: passwordSchema,
 });
 
 export const otpVerifySchema = z.object({
@@ -161,23 +165,17 @@ export const resendOtpSchema = z.object({
   pendingId: z.string({ required_error: 'Missing registration reference' }).trim().min(1, 'Missing registration reference'),
 });
 
-export const instituteRegisterCompleteSchema = z.object({
-  token: z.string().trim().min(20, 'This registration link is not valid'),
-  fullName: nameSchema,
-  username: usernameSchema,
-  password: passwordSchema,
-  contactPhone: optionalText('Contact phone', 30),
-  website: optionalHttpUrlSchema,
+/** Sent after the mailbox is verified, with the description the admin will read. */
+export const registrationRequestSchema = z.object({
+  token: z.string().trim().min(20, 'This registration is not valid'),
+  description: optionalText('Description', 1000),
 });
 
-export const recruiterRegisterCompleteSchema = z.object({
-  token: z.string().trim().min(20, 'This registration link is not valid'),
-  contactPersonName: nameSchema,
-  contactPhone: requiredText('Contact phone', 30),
-  username: usernameSchema,
-  password: passwordSchema,
-  website: optionalHttpUrlSchema,
-  description: optionalText('Company description', 2000),
+export const registrationDecisionSchema = z.object({
+  action: z.enum(['APPROVE', 'REJECT'], {
+    errorMap: () => ({ message: 'Choose approve or reject' }),
+  }),
+  remarks: optionalText('Remarks', 1000),
 });
 
 export const passwordResetRequestSchema = z.object({
@@ -212,19 +210,17 @@ export const onboardingGenderSchema = z.enum(['MALE', 'FEMALE'], {
   errorMap: (issue) => ({ message: issue.code === 'invalid_type' ? 'Select your gender' : 'Select male or female' }),
 });
 
+/**
+ * A student joins by naming their institute and their own details. Everything
+ * else — gender, resume, courses, academic record — is collected in the
+ * one-time setup that follows approval.
+ */
 export const studentOnboardingSchema = z.object({
   fullName: nameSchema,
   rollNumber: rollNumberSchema,
   email: emailSchema,
   password: passwordSchema,
-  gender: onboardingGenderSchema,
-  resumeUrl: httpUrlSchema,
   instituteId: z.string({ required_error: 'Select your institute' }).trim().min(1, 'Select your institute'),
-  studentCode: z
-    .string({ required_error: 'Institute student code is required' })
-    .trim()
-    .min(1, 'Institute student code is required')
-    .max(64, 'Institute student code is too long'),
 });
 
 /** An institute's decision on one onboarding request. */
@@ -249,9 +245,8 @@ export const profileUpdateSchema = z.object({
   linkedin: optionalHttpUrlSchema,
   github: optionalHttpUrlSchema,
   portfolio: optionalHttpUrlSchema,
-  // Required, because it is collected at onboarding and recruiters rely on it.
+  // Required, because it is collected during setup and recruiters rely on it.
   resumeUrl: httpUrlSchema,
-  activeBacklogs: nullableNumber(0, 60, 'Active backlogs'),
 });
 
 export const notificationPreferenceSchema = z.object({
@@ -293,32 +288,6 @@ export const recruiterProfileSchema = z.object({
 // Student profile records
 // ---------------------------------------------------------------------------
 
-const scoreFields = {
-  scoreType: z.enum(['PERCENTAGE', 'CGPA'], { required_error: 'Score type is required' }),
-  scoreValue: requiredNumber(0, 1000, 'Score value'),
-  scoreScale: nullableNumber(1, 100, 'Score scale'),
-};
-
-const scoreRefinement = (data: { scoreType: 'PERCENTAGE' | 'CGPA'; scoreValue: number; scoreScale: number | null }, ctx: z.RefinementCtx) => {
-  if (data.scoreType === 'PERCENTAGE') {
-    if (data.scoreValue > 100) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['scoreValue'], message: 'A percentage cannot be greater than 100' });
-    }
-    return;
-  }
-  if (data.scoreScale === null) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['scoreScale'], message: 'A CGPA scale is required when the score type is CGPA' });
-    return;
-  }
-  if (data.scoreValue > data.scoreScale) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['scoreValue'],
-      message: `A CGPA of ${data.scoreValue} is not possible on a ${data.scoreScale}-point scale`,
-    });
-  }
-};
-
 export const class10Schema = z.object({
   board: requiredText('Board', 120),
   passingYear: passingYearSchema,
@@ -332,16 +301,90 @@ export const class12Schema = z.object({
   scoreValue: requiredNumber(0, 100, 'Percentage'),
 });
 
-export const undergradSchema = z
-  .object({
-    courseId: z.string({ required_error: 'Choose your course' }).trim().min(1, 'Choose your course'),
-    institution: requiredText('Institution', 160),
-    passingYear: passingYearSchema,
-    ...scoreFields,
-  })
-  .superRefine(scoreRefinement);
+/**
+ * The score, year and backlog block shared by the ongoing and the minor course.
+ * The score system itself (percentage or CGPA) belongs to the institute, so it
+ * is applied by the server rather than chosen per record.
+ */
+const courseScoreFields = {
+  passingYear: passingYearSchema,
+  scoreValue: requiredNumber(0, 1000, 'Score'),
+  activeBacklogs: requiredNumber(0, 60, 'Active backlogs').int('Active backlogs must be a whole number'),
+};
 
-export const postgradSchema = undergradSchema;
+export const ongoingSchema = z.object({
+  courseId: z.string({ required_error: 'Choose your course' }).trim().min(1, 'Choose your course'),
+  ...courseScoreFields,
+});
+
+export const minorSchema = ongoingSchema;
+
+export const courseNameSchema = z
+  .string({ required_error: 'Course name is required' })
+  .trim()
+  .min(2, 'Course name must be at least 2 characters')
+  .max(120, 'Course name must be at most 120 characters');
+
+// ---------------------------------------------------------------------------
+// One-time setup after approval
+// ---------------------------------------------------------------------------
+
+export const instituteSetupSchema = z
+  .object({
+    fullName: nameSchema,
+    username: usernameSchema,
+    contactPhone: optionalText('Contact phone', 30),
+    website: optionalHttpUrlSchema,
+    scoreType: z.enum(['PERCENTAGE', 'CGPA'], {
+      errorMap: () => ({ message: 'Choose how your institute scores courses' }),
+    }),
+    scoreScale: nullableNumber(1, 100, 'CGPA scale'),
+    // The form edits a list of rows; only the name is kept.
+    courses: z
+      .array(z.object({ name: courseNameSchema }))
+      .min(1, 'Add at least one course')
+      .max(40, 'Add at most 40 courses'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.scoreType === 'CGPA' && data.scoreScale === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['scoreScale'], message: 'Choose the CGPA scale your institute uses' });
+    }
+  });
+
+export const recruiterSetupSchema = z.object({
+  username: usernameSchema,
+  contactPersonName: optionalText('Contact person', 120),
+  contactPhone: optionalText('Contact phone', 30),
+  description: optionalText('Company description', 2000),
+});
+
+export const studentSetupSchema = z
+  .object({
+    gender: onboardingGenderSchema,
+    resumeUrl: httpUrlSchema,
+    courseId: z.string({ required_error: 'Choose your course' }).trim().min(1, 'Choose your course'),
+    minorCourseId: z.preprocess(blankToNull, z.string().trim().min(1).nullable()),
+    class10: class10Schema,
+    class12: class12Schema,
+    course: z.object(courseScoreFields),
+    minor: z.object(courseScoreFields).nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.minorCourseId && data.minorCourseId === data.courseId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['minorCourseId'],
+        message: 'Your minor course must be different from your main course',
+      });
+    }
+    if (data.minorCourseId && !data.minor) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['minor'],
+        message: 'Enter the score, year and backlogs for your minor course',
+      });
+    }
+  });
 
 /** `YYYY-MM` with a real calendar month. */
 const monthString = (label: string) =>
@@ -380,9 +423,11 @@ export const jobCriteriaSchema = z
   .object({
     minClass10Percentage: nullableNumber(0, 100, 'Minimum Class 10 percentage'),
     minClass12Percentage: nullableNumber(0, 100, 'Minimum Class 12 percentage'),
-    undergradScoreType: z.preprocess(blankToNull, z.enum(['PERCENTAGE', 'CGPA']).nullable()),
-    minUndergradScore: nullableNumber(0, 1000, 'Minimum undergraduate score'),
-    undergradScoreScale: nullableNumber(1, 100, 'Undergraduate score scale'),
+    // The score system is the institute's, not the recruiter's: the server
+    // fills these two in from the institute the request is addressed to.
+    courseScoreType: z.preprocess(blankToNull, z.enum(['PERCENTAGE', 'CGPA']).nullable()),
+    minCourseScore: nullableNumber(0, 1000, 'Minimum course score'),
+    courseScoreScale: nullableNumber(1, 100, 'Course score scale'),
     allowedCourseIds: z.array(z.string().min(1)).max(60).default([]),
     graduationYears: z.array(z.coerce.number().int().min(MIN_YEAR).max(MAX_YEAR)).max(15).default([]),
     maxActiveBacklogs: nullableNumber(0, 60, 'Maximum active backlogs'),
@@ -393,26 +438,23 @@ export const jobCriteriaSchema = z
     femaleOnly: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
-    if (data.undergradScoreType === null && data.minUndergradScore !== null) {
+    if (data.courseScoreType === 'CGPA' && data.courseScoreScale === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['courseScoreScale'], message: 'A CGPA scale is required' });
+    }
+    if (data.courseScoreType === 'PERCENTAGE' && data.minCourseScore !== null && data.minCourseScore > 100) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['minCourseScore'], message: 'A percentage cannot exceed 100' });
+    }
+    if (
+      data.courseScoreType === 'CGPA' &&
+      data.courseScoreScale !== null &&
+      data.minCourseScore !== null &&
+      data.minCourseScore > data.courseScoreScale
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['undergradScoreType'],
-        message: 'Choose a score type for the undergraduate requirement',
+        path: ['minCourseScore'],
+        message: `Minimum CGPA cannot exceed the ${data.courseScoreScale}-point scale`,
       });
-    }
-    if (data.undergradScoreType === 'CGPA') {
-      if (data.undergradScoreScale === null) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['undergradScoreScale'], message: 'A CGPA scale is required' });
-      } else if (data.minUndergradScore !== null && data.minUndergradScore > data.undergradScoreScale) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['minUndergradScore'],
-          message: `Minimum CGPA cannot exceed the ${data.undergradScoreScale}-point scale`,
-        });
-      }
-    }
-    if (data.undergradScoreType === 'PERCENTAGE' && data.minUndergradScore !== null && data.minUndergradScore > 100) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['minUndergradScore'], message: 'A percentage cannot exceed 100' });
     }
     const overlap = data.requiredSkillIds.filter((id) => data.optionalSkillIds.includes(id));
     if (overlap.length > 0) {
@@ -478,11 +520,7 @@ export const skillUpdateSchema = z.object({
 });
 
 export const courseCreateSchema = z.object({
-  name: z
-    .string({ required_error: 'Course name is required' })
-    .trim()
-    .min(2, 'Course name must be at least 2 characters')
-    .max(120, 'Course name must be at most 120 characters'),
+  name: courseNameSchema,
 });
 
 export const courseUpdateSchema = z.object({
@@ -498,9 +536,9 @@ export const paginationSchema = z.object({
 export const emptyCriteria = (): JobCriteria => ({
   minClass10Percentage: null,
   minClass12Percentage: null,
-  undergradScoreType: null,
-  minUndergradScore: null,
-  undergradScoreScale: null,
+  courseScoreType: null,
+  minCourseScore: null,
+  courseScoreScale: null,
   allowedCourseIds: [],
   graduationYears: [],
   maxActiveBacklogs: null,

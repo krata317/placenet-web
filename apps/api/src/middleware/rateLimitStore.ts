@@ -1,23 +1,18 @@
 import type { Options, Store } from 'express-rate-limit';
-import { writeQuery } from '../db/neo4j';
-
-interface CounterRow {
-  totalHits: number;
-  resetAt: string;
-}
+import { db } from '../db/pool';
 
 /**
- * Rate-limit counters in Neo4j.
+ * Rate-limit counters in PostgreSQL.
  *
  * The default memory store forgets every counter on restart and is per-process,
  * so a deploy hands an attacker a clean slate and a second instance sees its own
  * limits. These counters survive both. Only the handful of routes behind a
  * limiter ever touch this, so the write cost is negligible.
  */
-export class Neo4jRateLimitStore implements Store {
+export class PgRateLimitStore implements Store {
   private windowMs = 60_000;
 
-  /** `scope` keeps login and registration counters apart in the same graph. */
+  /** `scope` keeps login and registration counters apart in the same table. */
   constructor(private readonly scope: string) {}
 
   init(options: Options): void {
@@ -32,34 +27,35 @@ export class Neo4jRateLimitStore implements Store {
     const now = new Date();
     const resetAt = new Date(now.getTime() + this.windowMs).toISOString();
 
-    const rows = await writeQuery<CounterRow>(
-      `MERGE (r:RateLimit {key: $key})
-       ON CREATE SET r.count = 0, r.resetAt = $resetAt
-       WITH r
-       SET r.count = CASE WHEN r.resetAt <= $now THEN 1 ELSE r.count + 1 END,
-           r.resetAt = CASE WHEN r.resetAt <= $now THEN $resetAt ELSE r.resetAt END
-       RETURN r.count AS totalHits, r.resetAt AS resetAt`,
-      { key: this.keyFor(key), now: now.toISOString(), resetAt },
+    const row = await db.queryOne<{ count: number; reset_at: Date }>(
+      `INSERT INTO rate_limits (key, count, reset_at)
+       VALUES ($1, 1, $2)
+       ON CONFLICT (key) DO UPDATE
+         SET count = CASE WHEN rate_limits.reset_at <= $3 THEN 1 ELSE rate_limits.count + 1 END,
+             reset_at = CASE WHEN rate_limits.reset_at <= $3 THEN $2 ELSE rate_limits.reset_at END
+       RETURNING count, reset_at`,
+      [this.keyFor(key), resetAt, now.toISOString()],
     );
 
-    const row = rows[0];
-    return { totalHits: row?.totalHits ?? 1, resetTime: row ? new Date(row.resetAt) : undefined };
+    return {
+      totalHits: Number(row?.count ?? 1),
+      resetTime: row ? new Date(row.reset_at) : undefined,
+    };
   }
 
   async decrement(key: string): Promise<void> {
-    await writeQuery(
-      `MATCH (r:RateLimit {key: $key})
-       SET r.count = CASE WHEN r.count > 0 THEN r.count - 1 ELSE 0 END`,
-      { key: this.keyFor(key) },
+    await db.execute(
+      'UPDATE rate_limits SET count = CASE WHEN count > 0 THEN count - 1 ELSE 0 END WHERE key = $1',
+      [this.keyFor(key)],
     );
   }
 
   async resetKey(key: string): Promise<void> {
-    await writeQuery('MATCH (r:RateLimit {key: $key}) DELETE r', { key: this.keyFor(key) });
+    await db.execute('DELETE FROM rate_limits WHERE key = $1', [this.keyFor(key)]);
   }
 }
 
 /** Removes counters whose window has closed. Called by the housekeeping loop. */
 export async function pruneRateLimits(now: string): Promise<void> {
-  await writeQuery('MATCH (r:RateLimit) WHERE r.resetAt <= $now DELETE r', { now });
+  await db.execute('DELETE FROM rate_limits WHERE reset_at <= $1', [now]);
 }

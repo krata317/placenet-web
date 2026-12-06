@@ -1,18 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { ADMIN, STUDENT_CODE, STUDENT_PASSWORD, login, loginAsAdmin, signOut, uniqueEmail, uniqueRoll } from './helpers';
+import { loginAsAdmin, loginAsPlacenetAdmin, signOut } from './helpers';
 
-/**
- * Covers the behaviour added in this pass: the public "For students" link, the
- * institute code toggle, a student picking one of their institute's courses,
- * the identity shown in the shell, and a dialog that is centred in the viewport
- * rather than anchored to the button that opened it.
- */
 test.describe.configure({ mode: 'serial' });
 
-// Shared by the student flow and the admin check that follows it.
-const email = uniqueEmail();
-const roll = uniqueRoll();
-
+/**
+ * Cross-cutting checks: public navigation, the platform administrator's
+ * portal, the institute's own settings, and a dialog that must be centred.
+ */
 test.describe('public navigation', () => {
   test('the "For students" link goes to the student sign-up', async ({ page }) => {
     await page.goto('/');
@@ -20,71 +14,38 @@ test.describe('public navigation', () => {
   });
 });
 
-test.describe('student course and identity', () => {
-  test.skip(!STUDENT_CODE, 'Set E2E_STUDENT_CODE from `npm run db:seed` to run this suite.');
+test.describe('platform administrator', () => {
+  test('signs in at the admin page and sees the platform', async ({ page }) => {
+    await loginAsPlacenetAdmin(page);
 
-  test('a student joins, picks a course, and sees their own name in the shell', async ({ page }) => {
-    await page.goto('/register/student');
-    await page.selectOption('#instituteId', { index: 1 });
-    await page.fill('#studentCode', STUDENT_CODE);
-    await page.fill('#fullName', 'Course Tester');
-    await page.selectOption('#gender', 'FEMALE');
-    await page.fill('#rollNumber', roll);
-    await page.fill('#email', email);
-    await page.fill('#resumeUrl', 'https://example.com/course-tester.pdf');
-    await page.fill('#password', STUDENT_PASSWORD);
-    await page.fill('#confirmPassword', STUDENT_PASSWORD);
-    await page.getByRole('button', { name: /send request/i }).click();
-    await expect(page.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Platform overview' })).toBeVisible();
+    await expect(page.getByText('Institutes', { exact: true }).first()).toBeVisible();
 
-    await loginAsAdmin(page);
-    await page.goto('/institute/onboarding');
-    const row = page.getByRole('row', { name: new RegExp(email) });
-    await row.getByRole('button', { name: /^Approve$/i }).click();
-    await page.getByRole('dialog').getByRole('button', { name: /^Approve$/i }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.goto('/admin/institutes');
+    await expect(page.getByRole('heading', { name: 'Institutes' })).toBeVisible();
+    // The seeded institute is listed with its AISHE code and student count.
+    await expect(page.getByRole('cell', { name: 'Zoological Survey of India' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'C-6560' })).toBeVisible();
 
-    await signOut(page);
-    await login(page, 'Student', email, STUDENT_PASSWORD);
-    await expect(page).toHaveURL(/\/student$/);
+    await page.goto('/admin/recruiters');
+    await expect(page.getByRole('heading', { name: 'Recruiters' })).toBeVisible();
 
-    // The header identifies the student, not the institute.
-    await expect(page.getByRole('banner')).toContainText('Course Tester');
+    await page.goto('/admin/requests');
+    await expect(page.getByRole('heading', { name: 'Registration requests' })).toBeVisible();
+  });
 
-    await page.goto('/student/profile');
-    await page.getByRole('tab', { name: 'Academics' }).click();
-
-    const courseSelect = page.locator('#UNDERGRAD-course');
-    // The catalogue is fetched when the section opens.
-    await expect(courseSelect.locator('option', { hasText: 'B.Tech' }).first()).toBeAttached();
-    const optionLabels = await courseSelect.locator('option').allTextContents();
-    const chosen = optionLabels.find((label) => label.includes('B.Tech'));
-    expect(chosen, 'the seeded institute should offer a B.Tech course').toBeTruthy();
-    await courseSelect.selectOption({ label: chosen as string });
-    await page.fill('#UNDERGRAD-institution', 'Northfield Institute of Technology');
-    await page.fill('#UNDERGRAD-year', '2026');
-    await page.fill('#UNDERGRAD-score', '82');
-    await page.locator('#UNDERGRAD-course').locator('xpath=ancestor::form').getByRole('button', { name: /^Save/ }).click();
-    await expect(page.getByText('Saved.')).toBeVisible();
-
-    await page.goto('/student');
-    await expect(page.getByText(chosen as string).first()).toBeVisible();
+  test('is not reachable from the student sign-in', async ({ page }) => {
+    await page.goto('/admin');
+    await expect(page).toHaveURL(/\/login/);
   });
 });
 
 test.describe('institute settings', () => {
-  test('the code button toggles between showing and hiding', async ({ page }) => {
+  test('shows the scoring system the institute chose', async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/institute/settings');
-
-    await page.getByRole('button', { name: /show current code/i }).click();
-    const hide = page.getByRole('button', { name: /^Hide code$/i });
-    await expect(hide).toBeVisible();
-    await expect(page.locator('code')).toBeVisible();
-
-    await hide.click();
-    await expect(page.getByRole('button', { name: /show current code/i })).toBeVisible();
-    await expect(page.locator('code')).toHaveCount(0);
+    await expect(page.getByText(/Course scores are recorded as/)).toBeVisible();
+    await signOut(page);
   });
 
   test('a dialog opens in the middle of the viewport', async ({ page }) => {
@@ -107,27 +68,5 @@ test.describe('institute settings', () => {
     }
 
     await page.getByRole('dialog').getByRole('button', { name: /cancel/i }).click();
-  });
-});
-
-test.describe('admin view of a student', () => {
-  test('the resume link and rounded table are present', async ({ page }) => {
-    await loginAsAdmin(page);
-    await page.goto('/institute/students');
-    await page.getByPlaceholder(/search by name or email/i).fill(roll);
-    await page.getByRole('button', { name: /^Search$/i }).click();
-    await page.getByRole('link', { name: /^Open$/i }).first().click();
-
-    await expect(page.getByRole('link', { name: /resume/i })).toHaveAttribute('href', /course-tester\.pdf/);
-
-    const radius = await page
-      .locator('table')
-      .first()
-      .locator('xpath=..')
-      .evaluate((element) => getComputedStyle(element).borderBottomLeftRadius);
-    expect(radius).not.toBe('0px');
-
-    // Keep the admin session clean for the next run.
-    expect(ADMIN.username).toBeTruthy();
   });
 });

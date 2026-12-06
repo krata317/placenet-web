@@ -133,77 +133,77 @@ export function otpEmail(params: { purpose: string; otp: string; expiresInMinute
   return { subject, html, text };
 }
 
-export function registrationLinkEmail(params: {
-  displayName: string;
-  link: string;
-  expiresInMinutes: number;
-}): RenderedEmail {
-  const subject = 'Finish setting up your Placenet account';
+export function registrationReceivedEmail(params: { name: string; kind: 'INSTITUTE' | 'RECRUITER' }): RenderedEmail {
+  const subject = 'We have your Placenet request';
+  const noun = params.kind === 'INSTITUTE' ? 'institute' : 'company';
   const html = layout({
-    heading: "You're almost there",
-    intro: `One more step to finish setting up <strong>${escapeHtml(params.displayName)}</strong>.`,
-    paragraphs: [`This link is valid for ${params.expiresInMinutes} minutes and works once.`],
-    button: { label: 'Continue', url: params.link },
-    note: 'If you did not request this, ignore this email — nothing will be created.',
+    heading: 'Your request is with us',
+    intro: `Thanks for registering <strong>${escapeHtml(params.name)}</strong>.`,
+    paragraphs: [
+      `The Placenet team reviews every new ${noun} before it goes live. You will get another email the moment there is a decision.`,
+      'No account exists yet, so there is nothing to sign in to until then.',
+    ],
+    note: 'If you did not create this request, you can ignore this email.',
   });
   const text = [
-    "You're almost there",
+    'Your request is with us',
     '',
-    `Continue setting up ${params.displayName}:`,
-    params.link,
-    '',
-    `This link is valid for ${params.expiresInMinutes} minutes and works once.`,
+    `Thanks for registering ${params.name}.`,
+    `The Placenet team reviews every new ${noun} before it goes live. You will get another email the moment there is a decision.`,
   ].join('\n');
   return { subject, html, text };
 }
 
-export function instituteWelcomeEmail(params: {
-  instituteName: string;
-  username: string;
-  studentCode: string;
+export function registrationDecisionEmail(params: {
+  name: string;
+  kind: 'INSTITUTE' | 'RECRUITER';
+  approved: boolean;
+  remarks: string | null;
   loginUrl: string;
 }): RenderedEmail {
-  const subject = `Welcome to Placenet, ${params.instituteName}`;
+  const subject = params.approved ? 'Your Placenet account is approved' : 'Your Placenet request was not approved';
+  const remarks = params.remarks ? [`A note from the Placenet team: ${escapeHtml(params.remarks)}`] : [];
   const html = layout({
-    heading: 'Your institute is on Placenet',
-    intro: `<strong>${escapeHtml(params.instituteName)}</strong> is ready to go.`,
-    paragraphs: [
-      `Your administrator username is <strong>${escapeHtml(params.username)}</strong>.`,
-      'Share the code below with your students so they can join. It is yours alone to distribute.',
-    ],
-    code: { label: 'Institute code', value: params.studentCode },
-    button: { label: 'Open your workspace', url: params.loginUrl },
-    note: 'You can see this code again at any time in Settings, and generate a new one if it spreads too widely.',
+    heading: params.approved ? 'You are on Placenet' : 'Not approved this time',
+    intro: params.approved
+      ? `<strong>${escapeHtml(params.name)}</strong> has been approved.`
+      : `We could not approve <strong>${escapeHtml(params.name)}</strong> this time.`,
+    paragraphs: params.approved
+      ? [
+          'Sign in with the email and password you chose. The first sign-in asks you to pick a username and finish setting up.',
+          ...remarks,
+        ]
+      : [
+          'You can register again with more detail, or reply to this email if you think this was a mistake.',
+          ...remarks,
+        ],
+    ...(params.approved ? { button: { label: 'Sign in', url: params.loginUrl } } : {}),
+    note: params.approved ? 'Your username can be used to sign in next time.' : undefined,
   });
   const text = [
-    'Your institute is on Placenet',
+    params.approved ? 'You are on Placenet' : 'Not approved this time',
     '',
-    `${params.instituteName} is ready to go.`,
-    `Administrator username: ${params.username}`,
-    '',
-    `Institute code: ${params.studentCode}`,
-    'Share this code with your students. You can see it again in Settings and generate a new one there.',
-    '',
-    `Sign in: ${params.loginUrl}`,
+    params.approved
+      ? `${params.name} has been approved. Sign in: ${params.loginUrl}`
+      : `We could not approve ${params.name} this time. You can register again with more detail.`,
+    ...(params.remarks ? [`Note from the Placenet team: ${params.remarks}`] : []),
   ].join('\n');
   return { subject, html, text };
 }
 
-export function recruiterWelcomeEmail(params: { companyName: string; username: string; loginUrl: string }): RenderedEmail {
-  const subject = 'Welcome to Placenet';
+export function adminNewRequestEmail(params: { kind: 'INSTITUTE' | 'RECRUITER'; name: string; email: string; link: string }): RenderedEmail {
+  const subject = `New ${params.kind === 'INSTITUTE' ? 'institute' : 'recruiter'} request: ${params.name}`;
   const html = layout({
-    heading: 'Your recruiter account is ready',
-    intro: `<strong>${escapeHtml(params.companyName)}</strong> can now send hiring requests to any institute on Placenet.`,
-    paragraphs: [`Your username is <strong>${escapeHtml(params.username)}</strong>.`],
-    button: { label: 'Open your workspace', url: params.loginUrl },
+    heading: 'A request is waiting',
+    intro: `<strong>${escapeHtml(params.name)}</strong> has asked to join Placenet.`,
+    paragraphs: [`Contact: ${escapeHtml(params.email)}`],
+    button: { label: 'Review it', url: params.link },
   });
   const text = [
-    'Your recruiter account is ready',
+    'A request is waiting',
     '',
-    `${params.companyName} can now send hiring requests to any institute on Placenet.`,
-    `Username: ${params.username}`,
-    '',
-    `Sign in: ${params.loginUrl}`,
+    `${params.name} (${params.email}) has asked to join Placenet.`,
+    params.link,
   ].join('\n');
   return { subject, html, text };
 }

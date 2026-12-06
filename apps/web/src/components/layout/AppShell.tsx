@@ -21,6 +21,7 @@ export interface NavItem {
 const settingsPath = (role: string | undefined): string => {
   if (role === 'STUDENT') return '/student/settings';
   if (role === 'RECRUITER') return '/recruiter/settings';
+  if (role === 'PLACENET_ADMIN') return '/admin/settings';
   return '/institute/settings';
 };
 

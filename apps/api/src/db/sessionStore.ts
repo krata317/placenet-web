@@ -5,7 +5,7 @@ import { sessionRepository } from '../repositories/session.repository';
 type Callback = (error: Error | null, session?: SessionData | null) => void;
 type SimpleCallback = (error?: Error | null) => void;
 
-export class Neo4jSessionStore extends session.Store {
+export class PgSessionStore extends session.Store {
   /**
    * @param ttlMs Fallback lifetime for a session saved without an explicit
    * `expiresAt` — for example the anonymous session that only carries a CSRF
@@ -43,7 +43,7 @@ export class Neo4jSessionStore extends session.Store {
           callback(null, null);
           return;
         }
-        callback(null, JSON.parse(row.data) as SessionData);
+        callback(null, row.data as SessionData);
       })
       .catch((error: unknown) => callback(error instanceof Error ? error : new Error(String(error))));
   }
@@ -54,7 +54,7 @@ export class Neo4jSessionStore extends session.Store {
     // and the sign-in response read the same deadline the store enforces.
     data.expiresAt = expiresAt;
     sessionRepository
-      .set(sid, JSON.stringify(data), expiresAt, data.userId ?? null)
+      .set(sid, data, expiresAt, data.userId ?? null)
       .then(() => callback?.(null))
       .catch((error: unknown) => callback?.(error instanceof Error ? error : new Error(String(error))));
   }

@@ -4,14 +4,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { GuestOnly, RequireRole, RequireScheduledAccount } from '@/components/guards';
 import { meQueryKey } from '@/hooks/useAuth';
 import { PublicLayout } from '@/components/layout/PublicLayout';
-import { InstituteLayout, RecruiterLayout, StudentLayout } from '@/layouts';
+import { AdminLayout, InstituteLayout, RecruiterLayout, StudentLayout } from '@/layouts';
 import { LandingPage } from '@/pages/LandingPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { StudentRegisterPage } from '@/pages/StudentRegisterPage';
 import { InstituteRegisterPage } from '@/pages/InstituteRegisterPage';
-import { InstituteCompletePage } from '@/pages/InstituteCompletePage';
 import { RecruiterRegisterPage } from '@/pages/RecruiterRegisterPage';
-import { RecruiterCompletePage } from '@/pages/RecruiterCompletePage';
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { SettingsPage } from '@/pages/SettingsPage';
@@ -36,6 +34,14 @@ import { RecruiterProfilePage } from '@/pages/recruiter/RecruiterProfilePage';
 import { RecruiterRequestsPage } from '@/pages/recruiter/RecruiterRequestsPage';
 import { RecruiterRequestEditorPage } from '@/pages/recruiter/RecruiterRequestEditorPage';
 import { RecruiterRequestDetailPage } from '@/pages/recruiter/RecruiterRequestDetailPage';
+import { StudentSetupPage } from '@/pages/student/StudentSetupPage';
+import { InstituteSetupPage } from '@/pages/institute/InstituteSetupPage';
+import { RecruiterSetupPage } from '@/pages/recruiter/RecruiterSetupPage';
+import { AdminLoginPage } from '@/pages/admin/AdminLoginPage';
+import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
+import { AdminRequestsPage } from '@/pages/admin/AdminRequestsPage';
+import { AdminInstitutesPage } from '@/pages/admin/AdminInstitutesPage';
+import { AdminRecruitersPage } from '@/pages/admin/AdminRecruitersPage';
 
 /**
  * Listens for a 401 from any protected request and returns the visitor to the
@@ -102,14 +108,6 @@ export const App = () => (
         }
       />
       <Route
-        path="/register/institute/complete"
-        element={
-          <GuestOnly>
-            <InstituteCompletePage />
-          </GuestOnly>
-        }
-      />
-      <Route
         path="/register/recruiter"
         element={
           <GuestOnly>
@@ -117,16 +115,43 @@ export const App = () => (
           </GuestOnly>
         }
       />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+
       <Route
-        path="/register/recruiter/complete"
+        path="/admin/login"
         element={
           <GuestOnly>
-            <RecruiterCompletePage />
+            <AdminLoginPage />
           </GuestOnly>
         }
       />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+      {/* One-time setup: outside the layouts, because the layouts redirect here. */}
+      <Route
+        path="/student/setup"
+        element={
+          <RequireRole role="STUDENT">
+            <StudentSetupPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/institute/setup"
+        element={
+          <RequireRole role="INSTITUTE_ADMIN">
+            <InstituteSetupPage />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/recruiter/setup"
+        element={
+          <RequireRole role="RECRUITER">
+            <RecruiterSetupPage />
+          </RequireRole>
+        }
+      />
 
       <Route
         path="/account-scheduled"
@@ -186,6 +211,21 @@ export const App = () => (
         <Route path="requests/new" element={<RecruiterRequestEditorPage />} />
         <Route path="requests/:id" element={<RecruiterRequestDetailPage />} />
         <Route path="requests/:id/edit" element={<RecruiterRequestEditorPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+      </Route>
+
+      <Route
+        path="/admin"
+        element={
+          <RequireRole role="PLACENET_ADMIN">
+            <AdminLayout />
+          </RequireRole>
+        }
+      >
+        <Route index element={<AdminDashboardPage />} />
+        <Route path="requests" element={<AdminRequestsPage />} />
+        <Route path="institutes" element={<AdminInstitutesPage />} />
+        <Route path="recruiters" element={<AdminRecruitersPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
     </Routes>

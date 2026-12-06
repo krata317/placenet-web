@@ -87,6 +87,7 @@ export const RecruiterRequestEditorPage = () => {
 
   const instituteList = institutes.data ?? [];
   const canEdit = Boolean(instituteId);
+  const selectedInstitute = instituteList.find((institute) => institute.id === instituteId) ?? null;
 
   return (
     <div className="space-y-6">
@@ -182,6 +183,11 @@ export const RecruiterRequestEditorPage = () => {
               setValue={setValue}
               skills={skills.data ?? []}
               courses={courses.data ?? []}
+              scoreSystem={
+                selectedInstitute
+                  ? { scoreType: selectedInstitute.scoreType, scoreScale: selectedInstitute.scoreScale }
+                  : null
+              }
               canRemove={fields.length > 1}
               instituteSelected={canEdit}
               onRemove={() => remove(index)}

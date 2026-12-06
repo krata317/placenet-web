@@ -14,3 +14,7 @@ export const ONBOARDING_WINDOW_DAYS = 14;
 
 /** How long a scheduled deletion waits before it becomes permanent. */
 export const DELETION_GRACE_DAYS = 14;
+
+/** The platform administrator's fixed identity. The password is random. */
+export const PLACENET_ADMIN_USERNAME = 'PlacenetAdmin';
+export const PLACENET_ADMIN_EMAIL = 'placenet.admin@gmail.com';

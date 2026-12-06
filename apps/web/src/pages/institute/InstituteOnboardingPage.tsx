@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, Search, UserPlus, X } from 'lucide-react';
+import { Check, Search, UserPlus, X } from 'lucide-react';
 import type { OnboardingRequestSummary } from '@placenet/shared';
 import { ONBOARDING_WINDOW_DAYS } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -104,7 +104,7 @@ export const InstituteOnboardingPage = () => {
     <div className="space-y-6">
       <PageHeader
         title="Join requests"
-        description={`Students who used your institute code. Requests close on their own after ${ONBOARDING_WINDOW_DAYS} days.`}
+        description={`Students who asked to join your institute. Requests close on their own after ${ONBOARDING_WINDOW_DAYS} days.`}
       />
 
       <form
@@ -172,7 +172,7 @@ export const InstituteOnboardingPage = () => {
           <EmptyState
             icon={<UserPlus className="h-5 w-5" />}
             title="Nothing waiting"
-            description="New requests appear here as soon as a student joins with your institute code."
+            description="New requests appear here as soon as a student asks to join your institute."
           />
         ) : (
           <TableWrap>
@@ -199,21 +199,7 @@ export const InstituteOnboardingPage = () => {
                     </TD>
                     <TD>
                       <p className="font-medium text-foreground">{request.fullName}</p>
-                      <p className="text-[12px] text-muted-foreground">
-                        {request.email}
-                        {request.gender ? ` · ${request.gender === 'FEMALE' ? 'Female' : 'Male'}` : ''}
-                      </p>
-                      {request.resumeUrl ? (
-                        <a
-                          href={request.resumeUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="mt-0.5 inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline"
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                          Resume
-                        </a>
-                      ) : null}
+                      <p className="text-[12px] text-muted-foreground">{request.email}</p>
                     </TD>
                     <TD className="font-mono text-[13px]">{request.rollNumber}</TD>
                     <TD className="text-muted-foreground">{formatDate(request.createdAt)}</TD>

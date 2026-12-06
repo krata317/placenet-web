@@ -1,4 +1,5 @@
-import { readOne, readQuery, writeQuery } from '../db/neo4j';
+import { db, withTransaction } from '../db/pool';
+import { iso, numOrNull } from '../lib/rows';
 import { nowIso } from '../lib/ids';
 import type { DeletionSource, Role } from '@placenet/shared';
 
@@ -15,161 +16,174 @@ export interface AccountRow {
   instituteAisheCode: string | null;
   instituteState: string | null;
   instituteDistrict: string | null;
+  instituteScoreType: string | null;
+  instituteScoreScale: number | null;
+  /** Null until the account completes the one-time setup after approval. */
+  onboardingCompletedAt: string | null;
   /** Set while the account is scheduled for deletion; null otherwise. */
   deletionScheduledAt: string | null;
   deletionSource: DeletionSource | null;
 }
 
-interface RawRow {
+interface AccountQueryRow {
   id: string;
+  role: Role;
   email: string;
   username: string | null;
-  passwordHash: string;
-  displayName: string | null;
-  emailNotifications: boolean | null;
-  deletionScheduledAt: string | null;
-  deletionSource: DeletionSource | null;
-  /** The tenant id stored on the account itself, available even when the institute is hidden. */
-  ownInstituteId: string | null;
-  institute: { id: string; name: string; aisheCode: string; state: string; district: string } | null;
-}
-
-const LABELS: Record<Role, string> = {
-  STUDENT: 'Student',
-  INSTITUTE_ADMIN: 'InstituteAdmin',
-  RECRUITER: 'Recruiter',
-};
-
-const PROJECTION = `a.id AS id, a.email AS email, a.username AS username, a.passwordHash AS passwordHash,
-  coalesce(a.fullName, a.contactPersonName, a.email) AS displayName,
-  a.emailNotifications AS emailNotifications, a.deletionScheduledAt AS deletionScheduledAt,
-  a.deletionSource AS deletionSource,
-  a.instituteId AS ownInstituteId,
-  i { .id, .name, .aisheCode, .state, .district } AS institute`;
-
-/** Only students and institute administrators belong to an institute. */
-const INSTITUTE_LINK: Record<Role, string> = {
-  STUDENT: 'OPTIONAL MATCH (a)-[:BELONGS_TO]->(i:Institute)',
-  INSTITUTE_ADMIN: 'OPTIONAL MATCH (a)-[:ADMINISTERS]->(i:Institute)',
-  RECRUITER: 'OPTIONAL MATCH (i:Institute) WHERE false',
-};
-
-const toAccount = (kind: Role, row: RawRow): AccountRow => ({
-  id: row.id,
-  kind,
-  email: row.email,
-  username: row.username ?? null,
-  passwordHash: row.passwordHash,
-  displayName: row.displayName ?? row.email,
-  emailNotifications: row.emailNotifications !== false,
-  instituteId: row.institute?.id ?? row.ownInstituteId ?? null,
-  instituteName: row.institute?.name ?? null,
-  instituteAisheCode: row.institute?.aisheCode ?? null,
-  instituteState: row.institute?.state ?? null,
-  instituteDistrict: row.institute?.district ?? null,
-  deletionScheduledAt: row.deletionScheduledAt ?? null,
-  deletionSource: row.deletionSource ?? null,
-});
-
-async function queryKind(kind: Role, predicate: string, params: Record<string, unknown>): Promise<AccountRow[]> {
-  const rows = await readQuery<RawRow>(
-    `MATCH (a:${LABELS[kind]})
-     WHERE ${predicate}
-     ${INSTITUTE_LINK[kind]}
-     RETURN ${PROJECTION}`,
-    params,
-  );
-  return rows.map((row) => toAccount(kind, row));
+  password_hash: string;
+  display_name: string | null;
+  email_notifications: boolean;
+  onboarding_completed_at: Date | null;
+  deletion_scheduled_at: Date | null;
+  deletion_source: DeletionSource | null;
+  own_institute_id: string | null;
+  institute_id: string | null;
+  institute_name: string | null;
+  institute_aishe_code: string | null;
+  institute_state: string | null;
+  institute_district: string | null;
+  institute_score_type: string | null;
+  institute_score_scale: number | null;
 }
 
 /**
- * The same lookup over accounts that are scheduled for deletion. They lost
- * their role label when the deletion was scheduled, so nothing else in the
- * product can see them — but sign-in must still find them, because that is how
- * they reach the cancellation screen.
+ * Every account, with its display name and (for students and institute
+ * administrators) the institute it belongs to. A scheduled account is still
+ * found here: that is how it reaches the cancellation screen.
  */
-async function queryPendingKind(kind: Role, predicate: string, params: Record<string, unknown>): Promise<AccountRow[]> {
-  const rows = await readQuery<RawRow>(
-    `MATCH (a:PendingDeletion {deletionKind: $kind})
-     WHERE ${predicate}
-     ${INSTITUTE_LINK[kind]}
-     RETURN ${PROJECTION}`,
-    { ...params, kind },
-  );
-  return rows.map((row) => toAccount(kind, row));
-}
+const ACCOUNT_QUERY = `
+  SELECT a.id, a.role, a.email, a.username, a.password_hash,
+         COALESCE(ia.full_name, r.contact_person_name, s.full_name, pa.full_name, a.email) AS display_name,
+         a.email_notifications, a.onboarding_completed_at,
+         a.deletion_scheduled_at, a.deletion_source,
+         COALESCE(ia.institute_id, s.institute_id) AS own_institute_id,
+         i.id AS institute_id, i.name AS institute_name, i.aishe_code AS institute_aishe_code,
+         i.state AS institute_state, i.district AS institute_district,
+         i.score_type AS institute_score_type, i.score_scale AS institute_score_scale
+    FROM accounts a
+    LEFT JOIN institute_admins ia ON ia.account_id = a.id
+    LEFT JOIN placenet_admins pa ON pa.account_id = a.id
+    LEFT JOIN recruiters r ON r.account_id = a.id
+    LEFT JOIN students s ON s.account_id = a.id
+    -- A scheduled or deleted institute has no portal, so the account keeps its
+    -- tenant id but loses the institute itself.
+    LEFT JOIN institutes i ON i.id = COALESCE(ia.institute_id, s.institute_id)
+                          AND i.deleted_at IS NULL AND i.deletion_scheduled_at IS NULL
+`;
+
+const toAccount = (row: AccountQueryRow): AccountRow => ({
+  id: row.id,
+  kind: row.role,
+  email: row.email,
+  username: row.username ?? null,
+  passwordHash: row.password_hash,
+  displayName: row.display_name ?? row.email,
+  emailNotifications: row.email_notifications !== false,
+  instituteId: row.institute_id ?? row.own_institute_id ?? null,
+  instituteName: row.institute_name ?? null,
+  instituteAisheCode: row.institute_aishe_code ?? null,
+  instituteState: row.institute_state ?? null,
+  instituteDistrict: row.institute_district ?? null,
+  instituteScoreType: row.institute_score_type ?? null,
+  instituteScoreScale: numOrNull(row.institute_score_scale),
+  onboardingCompletedAt: iso(row.onboarding_completed_at),
+  deletionScheduledAt: iso(row.deletion_scheduled_at),
+  deletionSource: row.deletion_source ?? null,
+});
 
 export const accountRepository = {
   /** All accounts using this email address (normally zero or one). */
   async findByEmail(email: string): Promise<AccountRow[]> {
-    const kinds = Object.keys(LABELS) as Role[];
-    const results = await Promise.all(
-      kinds.flatMap((kind) => [
-        queryKind(kind, 'a.email = $email', { email }),
-        queryPendingKind(kind, 'a.email = $email', { email }),
-      ]),
-    );
-    return results.flat();
+    const rows = await db.query<AccountQueryRow>(`${ACCOUNT_QUERY} WHERE lower(a.email) = lower($1)`, [email]);
+    return rows.map(toAccount);
   },
 
-  /** Institute administrators and recruiters may sign in with a username. */
+  /** Institute administrators, recruiters and the platform admin may sign in with a username. */
   async findByUsername(username: string): Promise<AccountRow[]> {
-    const results = await Promise.all([
-      queryKind('INSTITUTE_ADMIN', 'a.username = $username', { username }),
-      queryKind('RECRUITER', 'a.username = $username', { username }),
-      queryPendingKind('INSTITUTE_ADMIN', 'a.username = $username', { username }),
-      queryPendingKind('RECRUITER', 'a.username = $username', { username }),
-    ]);
-    return results.flat();
+    const rows = await db.query<AccountQueryRow>(
+      `${ACCOUNT_QUERY}
+        WHERE lower(a.username) = lower($1)
+          AND a.role IN ('INSTITUTE_ADMIN', 'RECRUITER', 'PLACENET_ADMIN')`,
+      [username],
+    );
+    return rows.map(toAccount);
   },
 
   async findById(kind: Role, id: string): Promise<AccountRow | null> {
-    const rows = await queryKind(kind, 'a.id = $id', { id });
-    if (rows[0]) return rows[0];
-    const pending = await queryPendingKind(kind, 'a.id = $id', { id });
-    return pending[0] ?? null;
+    const row = await db.queryOne<AccountQueryRow>(`${ACCOUNT_QUERY} WHERE a.id = $1 AND a.role = $2`, [id, kind]);
+    return row ? toAccount(row) : null;
   },
 
   /** True when the email is used by any account type, including one awaiting deletion. */
   async emailExists(email: string): Promise<boolean> {
-    const row = await readOne<{ total: number }>(
-      `RETURN COUNT { MATCH (:Student {email: $email}) }
-            + COUNT { MATCH (:InstituteAdmin {email: $email}) }
-            + COUNT { MATCH (:Recruiter {email: $email}) }
-            + COUNT { MATCH (:PendingDeletion {email: $email}) } AS total`,
-      { email },
+    const row = await db.queryOne<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM accounts WHERE lower(email) = lower($1)) AS exists',
+      [email],
     );
-    return (row?.total ?? 0) > 0;
+    return row?.exists ?? false;
   },
 
   async usernameExists(username: string): Promise<boolean> {
-    const row = await readOne<{ total: number }>(
-      `RETURN COUNT { MATCH (:InstituteAdmin {username: $username}) }
-            + COUNT { MATCH (:Recruiter {username: $username}) } AS total`,
-      { username },
+    const row = await db.queryOne<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM accounts WHERE lower(username) = lower($1)) AS exists',
+      [username],
     );
-    return (row?.total ?? 0) > 0;
+    return row?.exists ?? false;
   },
 
   async setEmailNotifications(kind: Role, id: string, enabled: boolean): Promise<boolean> {
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (a:${LABELS[kind]} {id: $id}) SET a.emailNotifications = $enabled, a.updatedAt = $now RETURN a.id AS id`,
-      { id, enabled, now: nowIso() },
+    const changed = await db.execute(
+      'UPDATE accounts SET email_notifications = $3, updated_at = $4 WHERE id = $1 AND role = $2',
+      [id, kind, enabled, nowIso()],
     );
-    return rows.length > 0;
+    return changed > 0;
   },
 
   async setPassword(kind: Role, id: string, passwordHash: string): Promise<boolean> {
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (a:${LABELS[kind]} {id: $id}) SET a.passwordHash = $passwordHash, a.updatedAt = $now RETURN a.id AS id`,
-      { id, passwordHash, now: nowIso() },
+    const changed = await db.execute(
+      'UPDATE accounts SET password_hash = $3, updated_at = $4 WHERE id = $1 AND role = $2',
+      [id, kind, passwordHash, nowIso()],
     );
-    return rows.length > 0;
+    return changed > 0;
+  },
+
+  /**
+   * The institute administrator's one-time setup: pick a username and give the
+   * account a name. The username must be free across every account type that
+   * can sign in with one, so a person never has to guess which tab to use.
+   */
+  async completeInstituteAdminSetup(adminId: string, input: { username: string; fullName: string }): Promise<boolean> {
+    const now = nowIso();
+    return withTransaction(async (tx) => {
+      const taken = await tx.queryOne<{ id: string }>(
+        'SELECT id FROM accounts WHERE lower(username) = lower($1) AND id <> $2 LIMIT 1',
+        [input.username, adminId],
+      );
+      if (taken) return false;
+
+      const changed = await tx.execute(
+        `UPDATE accounts
+            SET username = $2, onboarding_completed_at = $3, updated_at = $3
+          WHERE id = $1 AND role = 'INSTITUTE_ADMIN'`,
+        [adminId, input.username, now],
+      );
+      if (changed === 0) return false;
+      await tx.execute('UPDATE institute_admins SET full_name = $2 WHERE account_id = $1', [adminId, input.fullName]);
+      return true;
+    });
   },
 
   /** Used by the notification emails to reach the administrator of an institute. */
   async findAdminForInstitute(instituteId: string): Promise<AccountRow | null> {
-    const rows = await queryKind('INSTITUTE_ADMIN', 'a.instituteId = $instituteId', { instituteId });
-    return rows[0] ?? null;
+    const row = await db.queryOne<AccountQueryRow>(
+      `${ACCOUNT_QUERY}
+        WHERE a.role = 'INSTITUTE_ADMIN'
+          AND ia.institute_id = $1
+          AND a.deletion_scheduled_at IS NULL
+        ORDER BY a.created_at ASC
+        LIMIT 1`,
+      [instituteId],
+    );
+    return row ? toAccount(row) : null;
   },
 };

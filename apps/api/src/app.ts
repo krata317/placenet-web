@@ -3,7 +3,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import session from 'express-session';
 import { env } from './config/env';
-import { Neo4jSessionStore } from './db/sessionStore';
+import { PgSessionStore } from './db/sessionStore';
 import { ensureCsrfToken, verifyCsrf } from './middleware/csrf';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { authRouter } from './routes/auth.routes';
@@ -11,10 +11,11 @@ import { registrationRouter } from './routes/registration.routes';
 import { studentRouter } from './routes/student.routes';
 import { recruiterRouter } from './routes/recruiter.routes';
 import { instituteRouter, institutePublicRouter } from './routes/institute.routes';
+import { adminRouter } from './routes/admin.routes';
 import { skillRouter } from './routes/skill.routes';
 import { courseRouter } from './routes/course.routes';
 import { settingsRouter } from './routes/settings.routes';
-import { verifyConnectivity } from './db/neo4j';
+import { verifyConnectivity } from './db/pool';
 
 export function createApp() {
   const app = express();
@@ -38,7 +39,7 @@ export function createApp() {
 
   /**
    * Health endpoints are registered *before* the session middleware on
-   * purpose: if Neo4j is unreachable the session store cannot answer, and a
+   * purpose: if PostgreSQL is unreachable the session store cannot answer, and a
    * probe must still be able to learn that the API is alive but not ready.
    */
   app.get('/api/health/live', (_req, res) => {
@@ -70,7 +71,7 @@ export function createApp() {
       // window therefore stays signed in; an idle one ends after the window
       // chosen at sign-in (SESSION_TTL_MINUTES, or SESSION_REMEMBER_DAYS).
       rolling: true,
-      store: new Neo4jSessionStore(env.sessionTtlMs),
+      store: new PgSessionStore(env.sessionTtlMs),
       cookie: {
         httpOnly: true,
         sameSite: 'lax',
@@ -86,6 +87,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/registrations', registrationRouter);
+  app.use('/api/admin', adminRouter);
   app.use('/api/institutes', institutePublicRouter);
   app.use('/api/institute', instituteRouter);
   app.use('/api/student', studentRouter);

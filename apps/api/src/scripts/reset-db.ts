@@ -1,29 +1,29 @@
-import { closeDriver, getNeo4jConfig, openSession, verifyConnectivity } from '../db/neo4j';
-import { initializeSchema } from '../db/schema';
+import { closePool, currentDatabaseUrl, db, verifyConnectivity } from '../db/pool';
+import { resetSchema } from '../db/migrate';
 
 /**
- * Destructive reset of the Placenet graph.
+ * Destructive reset of the Placenet database.
  *
  * It refuses to run unless the operator repeats the exact database name from
- * the configuration, so it can never be pointed at a database by accident:
+ * DATABASE_URL, so it can never be pointed at a database by accident:
  *
- *   npm run db:reset -- --confirm=neo4j
+ *   npm run db:reset -- --confirm=placenet
  *
- * The database name comes from NEO4J_DATABASE in .env, which is the only
- * database this project ever connects to.
+ * Dropping the `public` schema removes every table, index and constraint this
+ * project owns, then the migrations rebuild them from scratch.
  */
 async function main(): Promise<number> {
-  const config = getNeo4jConfig();
-  const expected = config.database;
+  const url = new URL(currentDatabaseUrl());
+  const expected = url.pathname.replace(/^\//, '');
   const arg = process.argv.find((value) => value.startsWith('--confirm='));
   const supplied = arg ? arg.slice('--confirm='.length) : '';
 
-  console.log(`Target URI:      ${config.uri}`);
+  console.log(`Target host:     ${url.host}`);
   console.log(`Target database: ${expected}`);
   console.log('');
 
-  if (expected === 'system') {
-    console.error('Refusing to reset the Neo4j system database.');
+  if (expected === 'postgres' || expected === 'template1') {
+    console.error('Refusing to reset a maintenance database.');
     return 1;
   }
 
@@ -35,31 +35,25 @@ async function main(): Promise<number> {
 
   await verifyConnectivity();
 
-  const session = openSession();
-  try {
-    const before = await session.run('MATCH (n) RETURN count(n) AS total');
-    const total = Number(before.records[0]?.get('total') ?? 0);
-    console.log(`Deleting ${total} node(s) ...`);
-    await session.run('MATCH (n) CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS');
-    const after = await session.run('MATCH (n) RETURN count(n) AS total');
-    console.log(`Nodes remaining: ${Number(after.records[0]?.get('total') ?? 0)}`);
-  } finally {
-    await session.close();
-  }
-
-  const result = await initializeSchema();
-  console.log(`\nCreated or verified ${result.constraints.length} constraints and ${result.indexes.length} indexes.`);
+  const before = await db.queryOne<{ total: number }>(
+    `SELECT count(*)::int AS total
+       FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+  );
+  console.log(`Dropping ${before?.total ?? 0} table(s) in the public schema ...`);
+  await resetSchema();
+  console.log('Recreated the schema from the migrations.');
   console.log('The database is empty and ready. Institutes can now register through the app.');
   return 0;
 }
 
 main()
   .then(async (code) => {
-    await closeDriver();
+    await closePool();
     process.exit(code);
   })
   .catch(async (error: unknown) => {
     console.error(`Reset failed: ${error instanceof Error ? error.message : String(error)}`);
-    await closeDriver();
+    await closePool();
     process.exit(1);
   });

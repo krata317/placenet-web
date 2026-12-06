@@ -1,84 +1,19 @@
-import type { ManagedTransaction } from 'neo4j-driver';
-import type { DeletionSource } from '@placenet/shared';
-import { readQuery, withTransaction, writeQuery } from '../db/neo4j';
-import { invalidateEvaluation } from '../lib/evaluationCache';
+import { db, withTransaction, type Db } from '../db/pool';
+import { iso } from '../lib/rows';
 import { newId, nowIso } from '../lib/ids';
+import { invalidateEvaluation } from '../lib/evaluationCache';
+import type { DeletionSource } from '@placenet/shared';
 
 /**
- * Deletion in two stages.
+ * Scheduled deletion.
  *
- * 1. **Scheduled** — the account loses its role label and gains
- *    `:PendingDeletion`, so every query in the product stops seeing it at once
- *    while the data stays intact for a possible restore. Sessions are dropped.
- * 2. **Finalised** — after the grace period the personal properties are removed
- *    and the node becomes a tombstone (`:DeletedStudent` and friends), which
- *    keeps historical relationships valid without keeping anyone's data.
- *
- * A scheduled account is invisible everywhere except two places: sign-in (so it
- * can reach the cancellation screen) and the institute's own student list (so
- * the institute can restore it).
+ * Scheduling hides an account without touching its data: every query that
+ * powers a workspace filters on `deletion_scheduled_at IS NULL`, and sign-in
+ * deliberately does not. Finalising anonymises the row and removes the account
+ * (so the email can be used again) while keeping the history that points at it.
  */
 
 export type DeletionKind = 'STUDENT' | 'RECRUITER' | 'INSTITUTE' | 'INSTITUTE_ADMIN';
-export type { DeletionSource };
-
-const STUDENT_PERSONAL_PROPERTIES = [
-  'fullName',
-  'rollNumber',
-  'rollNumberKey',
-  'email',
-  'passwordHash',
-  'dateOfBirth',
-  'gender',
-  'phone',
-  'city',
-  'state',
-  'linkedin',
-  'github',
-  'portfolio',
-  'activeBacklogs',
-  'emailNotifications',
-  'createdAt',
-  'updatedAt',
-];
-
-const RECRUITER_PERSONAL_PROPERTIES = [
-  'email',
-  'username',
-  'passwordHash',
-  'companyName',
-  'companyNameKey',
-  'website',
-  'contactPersonName',
-  'contactPhone',
-  'description',
-  'emailNotifications',
-  'createdAt',
-  'updatedAt',
-];
-
-const INSTITUTE_CONFIG_PROPERTIES = [
-  'name',
-  'aisheCode',
-  'state',
-  'district',
-  'website',
-  'contactEmail',
-  'contactPhone',
-  'active',
-  'studentCodeHash',
-  'studentCodeUpdatedAt',
-  'createdAt',
-  'updatedAt',
-];
-
-const PENDING_PROPERTIES = [
-  'deletionKind',
-  'deletionSource',
-  'deletionScheduledAt',
-  'deletionRequestedAt',
-  'deletionRequestedBy',
-];
 
 /** Statuses that still expect a decision. An APPROVED request is already settled. */
 const OPEN_REQUEST_STATUSES = ['DRAFT', 'SUBMITTED', 'CHANGES_REQUESTED'];
@@ -89,55 +24,75 @@ const OPEN_REQUEST_STATUSES = ['DRAFT', 'SUBMITTED', 'CHANGES_REQUESTED'];
  * rejection with a SYSTEM actor, which keeps the history honest.
  */
 async function closeOpenRequests(
-  tx: ManagedTransaction,
-  owner: { key: 'recruiterId' | 'instituteId'; value: string },
+  tx: Db,
+  owner: { column: 'recruiter_id' | 'institute_id'; value: string },
   note: string,
 ): Promise<void> {
   const now = nowIso();
-  const found = await tx.run(
-    `MATCH (h:HiringRequest {${owner.key}: $value})
-     WHERE h.status IN $statuses
-     RETURN h.id AS id, h.status AS status`,
-    { value: owner.value, statuses: OPEN_REQUEST_STATUSES },
+  const open = await tx.query<{ id: string; status: string }>(
+    `SELECT id, status FROM hiring_requests
+      WHERE ${owner.column} = $1 AND status = ANY($2::text[])
+      FOR UPDATE`,
+    [owner.value, OPEN_REQUEST_STATUSES],
   );
 
-  for (const record of found.records) {
-    await tx.run(
-      `MATCH (h:HiringRequest {id: $id})
-       SET h.status = 'REJECTED', h.reviewNote = $note, h.reviewedAt = $now, h.updatedAt = $now
-       CREATE (h)-[:HAS_REVIEW_EVENT]->(ev:ReviewEvent {
-         id: $eventId, action: 'REQUEST_REJECTED', fromStatus: $from, toStatus: 'REJECTED',
-         note: $note, actorRole: 'SYSTEM', actorId: null, at: $now
-       })
-       WITH h
-       MATCH (h)-[:CONTAINS_ROLE]->(j:JobRole)
-       SET j.status = 'REJECTED', j.updatedAt = $now`,
-      {
-        id: record.get('id') as string,
-        from: record.get('status') as string,
-        note,
-        now,
-        eventId: newId('rev'),
-      },
+  for (const request of open) {
+    await tx.execute(
+      `UPDATE hiring_requests
+          SET status = 'REJECTED', review_note = $2, reviewed_at = $3, updated_at = $3
+        WHERE id = $1`,
+      [request.id, note, now],
     );
+    await tx.execute(
+      `INSERT INTO review_events (id, request_id, action, from_status, to_status, note, actor_role, actor_id, at)
+       VALUES ($1, $2, 'REQUEST_REJECTED', $3, 'REJECTED', $4, 'SYSTEM', NULL, $5)`,
+      [newId('rev'), request.id, request.status, note, now],
+    );
+    await tx.execute("UPDATE job_roles SET status = 'REJECTED', updated_at = $2 WHERE request_id = $1", [
+      request.id,
+      now,
+    ]);
   }
 }
 
-const removeList = (alias: string, properties: string[]): string =>
-  properties.map((property) => `REMOVE ${alias}.${property}`).join('\n');
-
-const restoreList = (alias: string): string => removeList(alias, PENDING_PROPERTIES);
-
 /** Removes the sessions, reset tokens and pending registrations of accounts that no longer exist. */
-async function purgeCredentials(tx: ManagedTransaction, accountIds: string[], emails: (string | null)[]): Promise<void> {
+async function purgeCredentials(tx: Db, accountIds: string[], emails: string[]): Promise<void> {
   if (accountIds.length > 0) {
-    await tx.run('MATCH (s:Session) WHERE s.userId IN $ids DELETE s', { ids: accountIds });
-    await tx.run('MATCH (r:PasswordReset) WHERE r.accountId IN $ids DELETE r', { ids: accountIds });
+    await tx.execute('DELETE FROM sessions WHERE user_id = ANY($1::text[])', [accountIds]);
+    await tx.execute('DELETE FROM password_resets WHERE account_id = ANY($1::text[])', [accountIds]);
   }
-  const addresses = emails.filter((email): email is string => Boolean(email));
-  if (addresses.length > 0) {
-    await tx.run('MATCH (p:PendingRegistration) WHERE p.email IN $emails DELETE p', { emails: addresses });
+  if (emails.length > 0) {
+    await tx.execute('DELETE FROM pending_registrations WHERE email = ANY($1::text[])', [emails]);
   }
+}
+
+/** Deletes the academic children of the given students. */
+async function clearStudentRecords(tx: Db, studentIds: string[]): Promise<void> {
+  if (studentIds.length === 0) return;
+  await tx.execute('DELETE FROM educations WHERE student_id = ANY($1::text[])', [studentIds]);
+  await tx.execute('DELETE FROM experiences WHERE student_id = ANY($1::text[])', [studentIds]);
+  await tx.execute('DELETE FROM student_skills WHERE student_id = ANY($1::text[])', [studentIds]);
+  // The notification half of a shortlist goes with the student; the row itself
+  // stays so the institute's recipient count remains accurate.
+  await tx.execute(
+    `UPDATE shortlists
+        SET notification_title = NULL, notification_message = NULL, notification_created_at = NULL,
+            notification_read_at = NULL, notification_sent_by = NULL
+      WHERE student_id = ANY($1::text[])`,
+    [studentIds],
+  );
+}
+
+async function anonymiseStudents(tx: Db, studentIds: string[], now: string): Promise<void> {
+  if (studentIds.length === 0) return;
+  await tx.execute(
+    `UPDATE students
+        SET full_name = NULL, roll_number = NULL, roll_number_key = NULL, date_of_birth = NULL, gender = NULL,
+            phone = NULL, city = NULL, state = NULL, linkedin = NULL, github = NULL, portfolio = NULL,
+            resume_url = NULL, deleted_at = $2, updated_at = $2
+      WHERE id = ANY($1::text[])`,
+    [studentIds, now],
+  );
 }
 
 export interface DueDeletionRow {
@@ -150,32 +105,6 @@ export interface DueDeletionRow {
   companyName: string | null;
   name: string | null;
   deletionScheduledAt: string | null;
-}
-
-async function readDue(now: string): Promise<DueDeletionRow[]> {
-  return withTransaction(async (tx) => {
-    const result = await tx.run(
-      `MATCH (n:PendingDeletion)
-       WHERE n.deletionScheduledAt IS NOT NULL AND n.deletionScheduledAt <= $now
-       RETURN n.id AS id, n.deletionKind AS kind, n.deletionSource AS source, n.instituteId AS instituteId,
-              n.email AS email, n.fullName AS fullName, n.companyName AS companyName, n.name AS name,
-              n.deletionScheduledAt AS deletionScheduledAt
-       ORDER BY n.deletionScheduledAt ASC
-       LIMIT 100`,
-      { now },
-    );
-    return result.records.map((record) => ({
-      id: record.get('id') as string,
-      kind: record.get('kind') as DeletionKind,
-      source: (record.get('source') as DeletionSource | null) ?? null,
-      instituteId: (record.get('instituteId') as string | null) ?? null,
-      email: (record.get('email') as string | null) ?? null,
-      fullName: (record.get('fullName') as string | null) ?? null,
-      companyName: (record.get('companyName') as string | null) ?? null,
-      name: (record.get('name') as string | null) ?? null,
-      deletionScheduledAt: (record.get('deletionScheduledAt') as string | null) ?? null,
-    }));
-  });
 }
 
 export const deletionRepository = {
@@ -192,86 +121,74 @@ export const deletionRepository = {
   }): Promise<boolean> {
     invalidateEvaluation(input.instituteId);
     const now = nowIso();
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (s:Student {id: $studentId, instituteId: $instituteId})
-       SET s:PendingDeletion, s.deletionKind = 'STUDENT', s.deletionSource = $source,
-           s.deletionScheduledAt = $scheduledAt, s.deletionRequestedAt = $now, s.deletionRequestedBy = $requestedBy
-       REMOVE s:Student
-       RETURN s.id AS id`,
-      {
-        studentId: input.studentId,
-        instituteId: input.instituteId,
-        scheduledAt: input.scheduledAt,
-        source: input.source,
-        requestedBy: input.requestedBy,
-        now,
-      },
+    const changed = await db.execute(
+      `UPDATE accounts a
+          SET deletion_scheduled_at = $3, deletion_source = $4, deletion_requested_at = $5,
+              deletion_requested_by = $6, updated_at = $5
+         FROM students s
+        WHERE s.account_id = a.id AND s.id = $1 AND s.institute_id = $2 AND s.deleted_at IS NULL`,
+      [input.studentId, input.instituteId, input.scheduledAt, input.source, now, input.requestedBy],
     );
-    return rows.length > 0;
+    return changed > 0;
   },
 
   async scheduleRecruiter(recruiterId: string, scheduledAt: string): Promise<boolean> {
     const now = nowIso();
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (r:Recruiter {id: $recruiterId})
-       SET r:PendingDeletion, r.deletionKind = 'RECRUITER', r.deletionSource = 'SELF',
-           r.deletionScheduledAt = $scheduledAt, r.deletionRequestedAt = $now
-       REMOVE r:Recruiter
-       RETURN r.id AS id`,
-      { recruiterId, scheduledAt, now },
+    const changed = await db.execute(
+      `UPDATE accounts a
+          SET deletion_scheduled_at = $2, deletion_source = 'SELF', deletion_requested_at = $3, updated_at = $3
+         FROM recruiters r
+        WHERE r.account_id = a.id AND r.id = $1 AND r.deleted_at IS NULL`,
+      [recruiterId, scheduledAt, now],
     );
-    return rows.length > 0;
+    return changed > 0;
   },
 
   /**
    * Closing an institute freezes everything inside it: the institute, its
    * administrators and every student. Requests addressed to it become read-only
-   * automatically, because the institute label is gone.
+   * automatically, because every workspace query filters on the institute.
    */
   async scheduleInstitute(instituteId: string, scheduledAt: string, requestedBy: string | null): Promise<boolean> {
     invalidateEvaluation(instituteId);
     const now = nowIso();
     return withTransaction(async (tx) => {
-      const found = await tx.run('MATCH (i:Institute {id: $instituteId}) RETURN i.id AS id', { instituteId });
-      if (found.records.length === 0) return false;
-
-      await tx.run(
-        `MATCH (i:Institute {id: $instituteId})
-         SET i:PendingDeletion, i.deletionKind = 'INSTITUTE', i.deletionSource = 'SELF',
-             i.deletionScheduledAt = $scheduledAt, i.deletionRequestedAt = $now, i.deletionRequestedBy = $requestedBy
-         REMOVE i:Institute`,
-        { instituteId, scheduledAt, now, requestedBy },
+      const found = await tx.queryOne<{ id: string }>(
+        'SELECT id FROM institutes WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+        [instituteId],
       );
-      await tx.run(
-        `MATCH (a:InstituteAdmin {instituteId: $instituteId})
-         SET a:PendingDeletion, a.deletionKind = 'INSTITUTE_ADMIN', a.deletionSource = 'SELF',
-             a.deletionScheduledAt = $scheduledAt, a.deletionRequestedAt = $now
-         REMOVE a:InstituteAdmin`,
-        { instituteId, scheduledAt, now },
+      if (!found) return false;
+
+      await tx.execute(
+        `UPDATE institutes
+            SET deletion_scheduled_at = $2, deletion_source = 'SELF', deletion_requested_at = $3,
+                deletion_requested_by = $4, updated_at = $3
+          WHERE id = $1`,
+        [instituteId, scheduledAt, now, requestedBy],
+      );
+
+      const admins = await tx.query<{ id: string }>(
+        `UPDATE accounts a
+            SET deletion_scheduled_at = $2, deletion_source = 'SELF', deletion_requested_at = $3, updated_at = $3
+           FROM institute_admins ia
+          WHERE ia.account_id = a.id AND ia.institute_id = $1
+          RETURNING a.id`,
+        [instituteId, scheduledAt, now],
       );
       // Every administrator is signed out, not just the one who asked.
-      await tx.run(
-        `MATCH (a:PendingDeletion {instituteId: $instituteId, deletionKind: 'INSTITUTE_ADMIN'})
-         WITH collect(a.id) AS ids
-         MATCH (sess:Session) WHERE sess.userId IN ids
-         DELETE sess`,
-        { instituteId },
+      await purgeSessions(tx, admins.map((row) => row.id));
+
+      const students = await tx.query<{ account_id: string | null }>(
+        `UPDATE accounts a
+            SET deletion_scheduled_at = $2, deletion_source = 'INSTITUTE_CLOSED',
+                deletion_requested_at = $3, updated_at = $3
+           FROM students s
+          WHERE s.account_id = a.id AND s.institute_id = $1 AND s.deleted_at IS NULL
+          RETURNING a.id AS account_id`,
+        [instituteId, scheduledAt, now],
       );
-      await tx.run(
-        `MATCH (s:Student {instituteId: $instituteId})
-         SET s:PendingDeletion, s.deletionKind = 'STUDENT', s.deletionSource = 'INSTITUTE_CLOSED',
-             s.deletionScheduledAt = $scheduledAt, s.deletionRequestedAt = $now
-         REMOVE s:Student`,
-        { instituteId, scheduledAt, now },
-      );
-      // Signed out everywhere, students included.
-      await tx.run(
-        `MATCH (s:PendingDeletion {instituteId: $instituteId, deletionKind: 'STUDENT'})
-         WITH collect(s.id) AS ids
-         MATCH (sess:Session) WHERE sess.userId IN ids
-         DELETE sess`,
-        { instituteId },
-      );
+      await purgeSessions(tx, students.map((row) => row.account_id).filter((id): id is string => Boolean(id)));
+
       return true;
     });
   },
@@ -282,61 +199,65 @@ export const deletionRepository = {
 
   async restoreStudent(studentId: string, instituteId: string): Promise<boolean> {
     invalidateEvaluation(instituteId);
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (s:PendingDeletion {id: $studentId, instituteId: $instituteId, deletionKind: 'STUDENT'})
-       SET s:Student
-       REMOVE s:PendingDeletion
-       ${restoreList('s')}
-       RETURN s.id AS id`,
-      { studentId, instituteId },
+    const changed = await db.execute(
+      `UPDATE accounts a
+          SET deletion_scheduled_at = NULL, deletion_source = NULL, deletion_requested_at = NULL,
+              deletion_requested_by = NULL, updated_at = $3
+         FROM students s
+        WHERE s.account_id = a.id AND s.id = $1 AND s.institute_id = $2 AND a.deletion_scheduled_at IS NOT NULL`,
+      [studentId, instituteId, nowIso()],
     );
-    return rows.length > 0;
+    return changed > 0;
   },
 
   async restoreRecruiter(recruiterId: string): Promise<boolean> {
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (r:PendingDeletion {id: $recruiterId, deletionKind: 'RECRUITER'})
-       SET r:Recruiter
-       REMOVE r:PendingDeletion
-       ${restoreList('r')}
-       RETURN r.id AS id`,
-      { recruiterId },
+    const changed = await db.execute(
+      `UPDATE accounts a
+          SET deletion_scheduled_at = NULL, deletion_source = NULL, deletion_requested_at = NULL,
+              deletion_requested_by = NULL, updated_at = $2
+         FROM recruiters r
+        WHERE r.account_id = a.id AND r.id = $1 AND a.deletion_scheduled_at IS NOT NULL`,
+      [recruiterId, nowIso()],
     );
-    return rows.length > 0;
+    return changed > 0;
   },
 
   /** Restores the institute, its administrators, and the students it took with it. */
   async restoreInstitute(instituteId: string): Promise<boolean> {
     invalidateEvaluation(instituteId);
     return withTransaction(async (tx) => {
-      const found = await tx.run(
-        "MATCH (i:PendingDeletion {id: $instituteId, deletionKind: 'INSTITUTE'}) RETURN i.id AS id",
-        { instituteId },
+      const found = await tx.queryOne<{ id: string }>(
+        'SELECT id FROM institutes WHERE id = $1 AND deletion_scheduled_at IS NOT NULL',
+        [instituteId],
       );
-      if (found.records.length === 0) return false;
+      if (!found) return false;
 
-      await tx.run(
-        `MATCH (i:PendingDeletion {id: $instituteId, deletionKind: 'INSTITUTE'})
-         SET i:Institute
-         REMOVE i:PendingDeletion
-         ${restoreList('i')}`,
-        { instituteId },
+      const now = nowIso();
+      await tx.execute(
+        `UPDATE institutes
+            SET deletion_scheduled_at = NULL, deletion_source = NULL, deletion_requested_at = NULL,
+                deletion_requested_by = NULL, updated_at = $2
+          WHERE id = $1`,
+        [instituteId, now],
       );
-      await tx.run(
-        `MATCH (a:PendingDeletion {instituteId: $instituteId, deletionKind: 'INSTITUTE_ADMIN'})
-         SET a:InstituteAdmin
-         REMOVE a:PendingDeletion
-         ${restoreList('a')}`,
-        { instituteId },
+      await tx.execute(
+        `UPDATE accounts a
+            SET deletion_scheduled_at = NULL, deletion_source = NULL, deletion_requested_at = NULL,
+                deletion_requested_by = NULL, updated_at = $2
+           FROM institute_admins ia
+          WHERE ia.account_id = a.id AND ia.institute_id = $1`,
+        [instituteId, now],
       );
       // Only the students suspended *because the institute closed*. A student
       // the institute removed individually stays scheduled.
-      await tx.run(
-        `MATCH (s:PendingDeletion {instituteId: $instituteId, deletionKind: 'STUDENT', deletionSource: 'INSTITUTE_CLOSED'})
-         SET s:Student
-         REMOVE s:PendingDeletion
-         ${restoreList('s')}`,
-        { instituteId },
+      await tx.execute(
+        `UPDATE accounts a
+            SET deletion_scheduled_at = NULL, deletion_source = NULL, deletion_requested_at = NULL,
+                deletion_requested_by = NULL, updated_at = $2
+           FROM students s
+          WHERE s.account_id = a.id AND s.institute_id = $1
+            AND a.deletion_source = 'INSTITUTE_CLOSED'`,
+        [instituteId, now],
       );
       return true;
     });
@@ -347,57 +268,81 @@ export const deletionRepository = {
   // ---------------------------------------------------------------------------
 
   async findDue(now: string): Promise<DueDeletionRow[]> {
-    return readDue(now);
+    const rows = await db.query<{
+      id: string;
+      kind: DeletionKind;
+      source: DeletionSource | null;
+      institute_id: string | null;
+      email: string | null;
+      full_name: string | null;
+      company_name: string | null;
+      name: string | null;
+      deletion_scheduled_at: Date;
+    }>(
+      `SELECT a.id, a.role AS kind, a.deletion_source AS source,
+              COALESCE(ia.institute_id, s.institute_id) AS institute_id,
+              a.email, COALESCE(ia.full_name, s.full_name, pa.full_name) AS full_name,
+              r.company_name, NULL::text AS name, a.deletion_scheduled_at
+         FROM accounts a
+         LEFT JOIN institute_admins ia ON ia.account_id = a.id
+         LEFT JOIN placenet_admins pa ON pa.account_id = a.id
+         LEFT JOIN students s ON s.account_id = a.id
+         LEFT JOIN recruiters r ON r.account_id = a.id
+        WHERE a.deletion_scheduled_at IS NOT NULL AND a.deletion_scheduled_at <= $1
+       UNION ALL
+       SELECT i.id, 'INSTITUTE' AS kind, i.deletion_source, i.id, NULL, NULL, NULL, i.name, i.deletion_scheduled_at
+         FROM institutes i
+        WHERE i.deletion_scheduled_at IS NOT NULL AND i.deletion_scheduled_at <= $1
+        ORDER BY deletion_scheduled_at ASC
+        LIMIT 100`,
+      [now],
+    );
+
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      source: row.source ?? null,
+      instituteId: row.institute_id ?? null,
+      email: row.email ?? null,
+      fullName: row.full_name ?? null,
+      companyName: row.company_name ?? null,
+      name: row.name ?? null,
+      deletionScheduledAt: iso(row.deletion_scheduled_at),
+    }));
   },
 
   async listPendingAdmins(instituteId: string): Promise<{ id: string; email: string }[]> {
-    const rows = await readQuery<{ id: string; email: string }>(
-      `MATCH (a:PendingDeletion {instituteId: $instituteId, deletionKind: 'INSTITUTE_ADMIN'})
-       RETURN a.id AS id, a.email AS email`,
-      { instituteId },
+    return db.query<{ id: string; email: string }>(
+      `SELECT a.id, a.email
+         FROM accounts a
+         JOIN institute_admins ia ON ia.account_id = a.id
+        WHERE ia.institute_id = $1 AND a.deletion_scheduled_at IS NOT NULL`,
+      [instituteId],
     );
-    return rows;
   },
 
   async finaliseStudent(studentId: string, instituteId: string): Promise<boolean> {
     invalidateEvaluation(instituteId);
     const now = nowIso();
     return withTransaction(async (tx) => {
-      const found = await tx.run(
-        "MATCH (s:PendingDeletion {id: $studentId, instituteId: $instituteId, deletionKind: 'STUDENT'}) RETURN s.email AS email",
-        { studentId, instituteId },
+      const student = await tx.queryOne<{ account_id: string | null; email: string | null }>(
+        `SELECT s.account_id, a.email
+           FROM students s
+           LEFT JOIN accounts a ON a.id = s.account_id
+          WHERE s.id = $1 AND s.institute_id = $2 AND s.deleted_at IS NULL
+            AND (a.deletion_scheduled_at IS NOT NULL OR a.id IS NULL)
+          FOR UPDATE OF s`,
+        [studentId, instituteId],
       );
-      if (found.records.length === 0) return false;
-      const email = (found.records[0]?.get('email') as string | null) ?? null;
+      if (!student) return false;
 
-      await tx.run(
-        `MATCH (s:PendingDeletion {id: $studentId, instituteId: $instituteId, deletionKind: 'STUDENT'})
-         OPTIONAL MATCH (s)-[:HAS_EDUCATION|HAS_EXPERIENCE]->(child)
-         WITH child WHERE child IS NOT NULL
-         DETACH DELETE child`,
-        { studentId, instituteId },
-      );
-      await tx.run(
-        `MATCH (s:PendingDeletion {id: $studentId, instituteId: $instituteId})-[:RECEIVED]->(n:Notification)
-         DETACH DELETE n`,
-        { studentId, instituteId },
-      );
-      await tx.run(
-        `MATCH (s:PendingDeletion {id: $studentId, instituteId: $instituteId})-[link:HAS_SKILL]->(:Skill)
-         DELETE link`,
-        { studentId, instituteId },
-      );
-      await tx.run(
-        `MATCH (s:PendingDeletion {id: $studentId, instituteId: $instituteId, deletionKind: 'STUDENT'})
-         SET s:DeletedStudent
-         REMOVE s:PendingDeletion
-         ${removeList('s', STUDENT_PERSONAL_PROPERTIES)}
-         ${removeList('s', PENDING_PROPERTIES)}
-         SET s.deletedAt = $now`,
-        { studentId, instituteId, now },
-      );
+      await clearStudentRecords(tx, [studentId]);
+      await anonymiseStudents(tx, [studentId], now);
 
-      await purgeCredentials(tx, [studentId], email ? [email] : []);
+      if (student.account_id) {
+        await tx.execute('DELETE FROM accounts WHERE id = $1', [student.account_id]);
+      }
+      await purgeCredentials(tx, student.account_id ? [student.account_id] : [], student.email ? [student.email] : []);
       return true;
     });
   },
@@ -405,30 +350,35 @@ export const deletionRepository = {
   async finaliseRecruiter(recruiterId: string): Promise<boolean> {
     const now = nowIso();
     return withTransaction(async (tx) => {
-      const found = await tx.run(
-        "MATCH (r:PendingDeletion {id: $recruiterId, deletionKind: 'RECRUITER'}) RETURN r.email AS email",
-        { recruiterId },
+      const recruiter = await tx.queryOne<{ account_id: string | null; email: string | null }>(
+        `SELECT r.account_id, a.email
+           FROM recruiters r
+           LEFT JOIN accounts a ON a.id = r.account_id
+          WHERE r.id = $1 AND r.deleted_at IS NULL
+            AND (a.deletion_scheduled_at IS NOT NULL OR a.id IS NULL)
+          FOR UPDATE OF r`,
+        [recruiterId],
       );
-      if (found.records.length === 0) return false;
-      const email = (found.records[0]?.get('email') as string | null) ?? null;
+      if (!recruiter) return false;
 
       await closeOpenRequests(
         tx,
-        { key: 'recruiterId', value: recruiterId },
+        { column: 'recruiter_id', value: recruiterId },
         "Closed automatically because the recruiter's account was deleted.",
       );
 
-      await tx.run(
-        `MATCH (r:PendingDeletion {id: $recruiterId, deletionKind: 'RECRUITER'})
-         SET r:DeletedRecruiter
-         REMOVE r:PendingDeletion
-         ${removeList('r', RECRUITER_PERSONAL_PROPERTIES)}
-         ${removeList('r', PENDING_PROPERTIES)}
-         SET r.deletedAt = $now`,
-        { recruiterId, now },
+      await tx.execute(
+        `UPDATE recruiters
+            SET company_name = NULL, company_name_key = NULL, website = NULL, contact_person_name = NULL,
+                contact_phone = NULL, description = NULL, deleted_at = $2, updated_at = $2
+          WHERE id = $1`,
+        [recruiterId, now],
       );
 
-      await purgeCredentials(tx, [recruiterId], email ? [email] : []);
+      if (recruiter.account_id) {
+        await tx.execute('DELETE FROM accounts WHERE id = $1', [recruiter.account_id]);
+      }
+      await purgeCredentials(tx, recruiter.account_id ? [recruiter.account_id] : [], recruiter.email ? [recruiter.email] : []);
       return true;
     });
   },
@@ -437,88 +387,58 @@ export const deletionRepository = {
     invalidateEvaluation(instituteId);
     const now = nowIso();
     return withTransaction(async (tx) => {
-      const found = await tx.run(
-        "MATCH (i:PendingDeletion {id: $instituteId, deletionKind: 'INSTITUTE'}) RETURN i.id AS id",
-        { instituteId },
+      const institute = await tx.queryOne<{ id: string }>(
+        'SELECT id FROM institutes WHERE id = $1 AND deleted_at IS NULL AND deletion_scheduled_at IS NOT NULL FOR UPDATE',
+        [instituteId],
       );
-      if (found.records.length === 0) return false;
+      if (!institute) return false;
 
       await closeOpenRequests(
         tx,
-        { key: 'instituteId', value: instituteId },
+        { column: 'institute_id', value: instituteId },
         "Closed automatically because the institute's account was deleted.",
       );
 
-      // Two label-scoped reads so the instituteId indexes are used.
-      const students = await tx.run(
-        `MATCH (a:PendingDeletion {instituteId: $instituteId, deletionKind: 'STUDENT'})
-         RETURN a.id AS id, a.email AS email
-         UNION
-         MATCH (a:Student {instituteId: $instituteId}) RETURN a.id AS id, a.email AS email`,
-        { instituteId },
+      const students = await tx.query<{ id: string; account_id: string | null; email: string | null }>(
+        `SELECT s.id, s.account_id, a.email
+           FROM students s
+           LEFT JOIN accounts a ON a.id = s.account_id
+          WHERE s.institute_id = $1 AND s.deleted_at IS NULL`,
+        [instituteId],
       );
-      const admins = await tx.run(
-        `MATCH (a:PendingDeletion {instituteId: $instituteId, deletionKind: 'INSTITUTE_ADMIN'})
-         RETURN a.id AS id, a.email AS email
-         UNION
-         MATCH (a:InstituteAdmin {instituteId: $instituteId}) RETURN a.id AS id, a.email AS email`,
-        { instituteId },
-      );
-      const accountRows = [...students.records, ...admins.records];
-      const accountIds = accountRows.map((record) => record.get('id') as string);
-      const emails = accountRows.map((record) => record.get('email') as string | null);
+      const studentIds = students.map((row) => row.id);
+      await clearStudentRecords(tx, studentIds);
+      await anonymiseStudents(tx, studentIds, now);
 
-      await tx.run(
-        `MATCH (s {instituteId: $instituteId})
-         WHERE s:Student OR (s:PendingDeletion AND s.deletionKind = 'STUDENT')
-         OPTIONAL MATCH (s)-[:HAS_EDUCATION|HAS_EXPERIENCE]->(child)
-         WITH child WHERE child IS NOT NULL
-         DETACH DELETE child`,
-        { instituteId },
+      const admins = await tx.query<{ id: string; email: string }>(
+        `SELECT a.id, a.email
+           FROM accounts a
+           JOIN institute_admins ia ON ia.account_id = a.id
+          WHERE ia.institute_id = $1`,
+        [instituteId],
       );
-      await tx.run(
-        `MATCH (s {instituteId: $instituteId})-[:RECEIVED]->(n:Notification)
-         WHERE s:Student OR (s:PendingDeletion AND s.deletionKind = 'STUDENT')
-         DETACH DELETE n`,
-        { instituteId },
-      );
-      await tx.run(
-        `MATCH (s {instituteId: $instituteId})-[link:HAS_SKILL]->(:Skill)
-         WHERE s:Student OR (s:PendingDeletion AND s.deletionKind = 'STUDENT')
-         DELETE link`,
-        { instituteId },
-      );
-      await tx.run(
-        `MATCH (s {instituteId: $instituteId})
-         WHERE s:Student OR (s:PendingDeletion AND s.deletionKind = 'STUDENT')
-         SET s:DeletedStudent
-         REMOVE s:Student, s:PendingDeletion
-         ${removeList('s', STUDENT_PERSONAL_PROPERTIES)}
-         ${removeList('s', PENDING_PROPERTIES)}
-         SET s.deletedAt = $now`,
-        { instituteId, now },
-      );
+
+      const accountIds = [...admins.map((row) => row.id), ...students.map((row) => row.account_id).filter((id): id is string => Boolean(id))];
+      const emails = [...admins.map((row) => row.email), ...students.map((row) => row.email).filter((email): email is string => Boolean(email))];
 
       // Administrator accounts have no historical value: remove them outright.
-      await tx.run(
-        `MATCH (a {instituteId: $instituteId})
-         WHERE a:InstituteAdmin OR (a:PendingDeletion AND a.deletionKind = 'INSTITUTE_ADMIN')
-         DETACH DELETE a`,
-        { instituteId },
-      );
-      await tx.run('MATCH (n:Notification {instituteId: $instituteId}) DETACH DELETE n', { instituteId });
+      await tx.execute('DELETE FROM accounts WHERE id = ANY($1::text[])', [accountIds]);
+
+      // The shortlist rows are the notifications; with the institute gone there
+      // is nobody left to read them.
+      await tx.execute('DELETE FROM shortlists WHERE institute_id = $1', [instituteId]);
       // The skill catalogue is institute configuration, so it goes too. Historical
       // roles keep their criteria JSON; the skill ids simply stop resolving.
-      await tx.run('MATCH (k:Skill {instituteId: $instituteId}) DETACH DELETE k', { instituteId });
+      await tx.execute('DELETE FROM skills WHERE institute_id = $1', [instituteId]);
 
-      await tx.run(
-        `MATCH (i:PendingDeletion {id: $instituteId, deletionKind: 'INSTITUTE'})
-         SET i:DeletedInstitute
-         REMOVE i:PendingDeletion
-         ${removeList('i', INSTITUTE_CONFIG_PROPERTIES)}
-         ${removeList('i', PENDING_PROPERTIES)}
-         SET i.deletedAt = $now`,
-        { instituteId, now },
+      await tx.execute(
+        `UPDATE institutes
+            SET name = NULL, aishe_code = NULL, state = NULL, district = NULL, website = NULL,
+                contact_email = NULL, contact_phone = NULL, active = false,
+                deletion_scheduled_at = NULL, deletion_source = NULL, deletion_requested_at = NULL,
+                deletion_requested_by = NULL, deleted_at = $2, updated_at = $2
+          WHERE id = $1`,
+        [instituteId, now],
       );
 
       await purgeCredentials(tx, accountIds, emails);
@@ -526,3 +446,8 @@ export const deletionRepository = {
     });
   },
 };
+
+async function purgeSessions(tx: Db, accountIds: string[]): Promise<void> {
+  if (accountIds.length === 0) return;
+  await tx.execute('DELETE FROM sessions WHERE user_id = ANY($1::text[])', [accountIds]);
+}

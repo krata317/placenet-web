@@ -1,4 +1,5 @@
-import { readOne, readQuery, writeQuery } from '../db/neo4j';
+import { db } from '../db/pool';
+import { iso } from '../lib/rows';
 import { newId, nowIso } from '../lib/ids';
 import type { BannedEmail } from '@placenet/shared';
 
@@ -10,38 +11,42 @@ import type { BannedEmail } from '@placenet/shared';
 export const banRepository = {
   async add(instituteId: string, email: string, emailKey: string, reason: string | null): Promise<void> {
     const now = nowIso();
-    await writeQuery(
-      `MERGE (b:EmailBan {instituteId: $instituteId, emailKey: $emailKey})
-       ON CREATE SET b.id = $id, b.email = $email, b.createdAt = $now
-       SET b.reason = $reason, b.updatedAt = $now`,
-      { instituteId, email, emailKey, reason, id: newId('ban'), now },
+    await db.execute(
+      `INSERT INTO email_bans (id, institute_id, email, email_key, reason, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $6)
+       ON CONFLICT (institute_id, email_key)
+       DO UPDATE SET email = EXCLUDED.email, reason = EXCLUDED.reason, updated_at = EXCLUDED.updated_at`,
+      [newId('ban'), instituteId, email, emailKey, reason, now],
     );
   },
 
   async remove(instituteId: string, id: string): Promise<boolean> {
-    const rows = await writeQuery<{ removed: number }>(
-      'MATCH (b:EmailBan {id: $id, instituteId: $instituteId}) DETACH DELETE b RETURN count(*) AS removed',
-      { id, instituteId },
-    );
-    return (rows[0]?.removed ?? 0) > 0;
+    const changed = await db.execute('DELETE FROM email_bans WHERE id = $1 AND institute_id = $2', [id, instituteId]);
+    return changed > 0;
   },
 
   async list(instituteId: string): Promise<BannedEmail[]> {
-    const rows = await readQuery<{ ban: BannedEmail }>(
-      `MATCH (b:EmailBan {instituteId: $instituteId})
-       RETURN b { .id, .email, .reason, .createdAt } AS ban
-       ORDER BY b.createdAt DESC
-       LIMIT 200`,
-      { instituteId },
+    const rows = await db.query<{ id: string; email: string; reason: string | null; created_at: Date }>(
+      `SELECT id, email, reason, created_at
+         FROM email_bans
+        WHERE institute_id = $1
+        ORDER BY created_at DESC
+        LIMIT 200`,
+      [instituteId],
     );
-    return rows.map((row) => row.ban);
+    return rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      reason: row.reason ?? null,
+      createdAt: iso(row.created_at) as string,
+    }));
   },
 
   async isBanned(instituteId: string, emailKey: string): Promise<boolean> {
-    const row = await readOne<{ total: number }>(
-      'MATCH (b:EmailBan {instituteId: $instituteId, emailKey: $emailKey}) RETURN count(b) AS total',
-      { instituteId, emailKey },
+    const row = await db.queryOne<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM email_bans WHERE institute_id = $1 AND email_key = $2) AS exists',
+      [instituteId, emailKey],
     );
-    return (row?.total ?? 0) > 0;
+    return row?.exists ?? false;
   },
 };

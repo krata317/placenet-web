@@ -1,8 +1,9 @@
 import { instituteRepository } from '../../src/repositories/institute.repository';
 import { recruiterRepository } from '../../src/repositories/recruiter.repository';
-import { generateStudentCode } from '../../src/lib/tokens';
 import { hashPassword } from '../../src/lib/password';
-import { companyNameKey } from '@placenet/shared';
+import { companyNameKey, PLACENET_ADMIN_EMAIL, PLACENET_ADMIN_USERNAME } from '@placenet/shared';
+import { adminRepository } from '../../src/repositories/admin.repository';
+import { accountRepository } from '../../src/repositories/account.repository';
 import { createTestClient, uniqueEmail, uniqueCompany, ADMIN_PASSWORD, RECRUITER_PASSWORD, STUDENT_PASSWORD, type TestClient } from './client';
 
 let codeCounter = 0;
@@ -11,7 +12,6 @@ export interface InstituteFixture {
   instituteId: string;
   name: string;
   aisheCode: string;
-  studentCode: string;
   adminEmail: string;
   adminUsername: string;
   client: TestClient;
@@ -22,13 +22,14 @@ export interface InstituteFixture {
  * tests can focus on the behaviour under test. The public registration flow is
  * covered separately in registration.test.ts.
  */
-export async function createInstituteFixture(options: { name?: string } = {}): Promise<InstituteFixture> {
+export async function createInstituteFixture(
+  options: { name?: string; scoreType?: 'PERCENTAGE' | 'CGPA'; scoreScale?: number } = {},
+): Promise<InstituteFixture> {
   codeCounter += 1;
   const name = options.name ?? `Northfield Institute of Technology ${codeCounter}`;
   const aisheCode = `T-${String(900000 + codeCounter)}`;
   const adminEmail = uniqueEmail('admin');
   const adminUsername = `admin${codeCounter}${Date.now().toString(36).slice(-4)}`;
-  const studentCode = generateStudentCode();
 
   const created = await instituteRepository.createWithAdmin(
     {
@@ -39,16 +40,19 @@ export async function createInstituteFixture(options: { name?: string } = {}): P
       website: null,
       contactEmail: adminEmail,
       contactPhone: null,
-      studentCode,
     },
-    { email: adminEmail, username: adminUsername, passwordHash: await hashPassword(ADMIN_PASSWORD), fullName: 'Placement Administrator' },
+    { email: adminEmail, passwordHash: await hashPassword(ADMIN_PASSWORD) },
   );
 
   if (!created) throw new Error('Could not create the institute fixture');
 
-  // Re-key now that the institute id exists (same as the real flow). The
-  // repository hashes and encrypts the plaintext itself.
-  await instituteRepository.setStudentCode(created.instituteId, studentCode);
+  // A fixture institute is already set up: it has an administrator username and
+  // a scoring system, so tests do not have to walk the first-login flow.
+  await accountRepository.completeInstituteAdminSetup(created.adminId, {
+    username: adminUsername,
+    fullName: 'Placement Administrator',
+  });
+  await instituteRepository.setScoring(created.instituteId, options.scoreType ?? 'PERCENTAGE', options.scoreType === 'CGPA' ? options.scoreScale ?? 10 : null);
 
   const client = createTestClient();
   const login = await client.post('/api/auth/login', {
@@ -60,7 +64,7 @@ export async function createInstituteFixture(options: { name?: string } = {}): P
     throw new Error(`Institute admin login failed: ${JSON.stringify(login.body)}`);
   }
 
-  return { instituteId: created.instituteId, name, aisheCode, studentCode, adminEmail, adminUsername, client };
+  return { instituteId: created.instituteId, name, aisheCode, adminEmail, adminUsername, client };
 }
 
 export interface RecruiterFixture {
@@ -79,17 +83,21 @@ export async function createRecruiterFixture(options: { companyName?: string } =
 
   const created = await recruiterRepository.create({
     email,
-    username,
     passwordHash: await hashPassword(RECRUITER_PASSWORD),
     companyName,
     companyNameKey: companyNameKey(companyName),
     website: null,
+  });
+
+  if (!created) throw new Error('Could not create the recruiter fixture');
+
+  // Fixture recruiters skip the first-login step but still have a username.
+  await recruiterRepository.completeSetup(created.recruiterId, {
+    username,
     contactPersonName: 'Ravi Menon',
     contactPhone: '9876543210',
     description: 'Product engineering company',
   });
-
-  if (!created) throw new Error('Could not create the recruiter fixture');
 
   const client = createTestClient();
   const login = await client.post('/api/auth/login', {
@@ -117,7 +125,7 @@ export const uniqueRoll = (): string => `R${Date.now().toString(36).toUpperCase(
 /** Files a join request through the real HTTP flow. No account exists yet. */
 export async function submitOnboarding(
   institute: InstituteFixture,
-  options: { email?: string; fullName?: string; rollNumber?: string; password?: string; gender?: 'MALE' | 'FEMALE' } = {},
+  options: { email?: string; fullName?: string; rollNumber?: string; password?: string } = {},
 ) {
   const email = options.email ?? uniqueEmail('student');
   const rollNumber = options.rollNumber ?? uniqueRoll();
@@ -127,10 +135,7 @@ export async function submitOnboarding(
     rollNumber,
     email,
     password: options.password ?? STUDENT_PASSWORD,
-    gender: options.gender ?? 'FEMALE',
-    resumeUrl: 'https://example.com/resume.pdf',
     instituteId: institute.instituteId,
-    studentCode: institute.studentCode,
   });
   return { response, email, rollNumber, client };
 }
@@ -164,4 +169,47 @@ export async function createStudentFixture(institute: InstituteFixture, fullName
     throw new Error(`Student login failed: ${JSON.stringify(login.body)}`);
   }
   return { studentId: login.body.user.id, email: submitted.email, rollNumber: submitted.rollNumber, client };
+}
+
+export interface AdminFixture {
+  email: string;
+  username: string;
+  client: TestClient;
+}
+
+/**
+ * The single platform administrator. `ensureAdmin` only creates it when none
+ * exists, so this is safe to call once per test after a database reset.
+ */
+export async function createAdminFixture(): Promise<AdminFixture> {
+  const email = PLACENET_ADMIN_EMAIL;
+  const username = PLACENET_ADMIN_USERNAME;
+  const created = await adminRepository.ensureAdmin({
+    email,
+    username,
+    passwordHash: await hashPassword(ADMIN_PASSWORD),
+    fullName: 'Placenet Administrator',
+  });
+  if (!created) throw new Error('Could not create the administrator fixture');
+
+  const client = createTestClient();
+  const login = await client.post('/api/auth/login', {
+    identifier: email,
+    password: ADMIN_PASSWORD,
+    role: 'PLACENET_ADMIN',
+  });
+  if (login.status !== 200) {
+    throw new Error(`Admin login failed: ${JSON.stringify(login.body)}`);
+  }
+  return { email, username, client };
+}
+
+/** The platform administrator approves or rejects a registration request. */
+export async function decideRegistration(
+  admin: AdminFixture,
+  requestId: string,
+  action: 'APPROVE' | 'REJECT',
+  remarks: string | null = null,
+) {
+  return admin.client.post(`/api/admin/requests/${requestId}/decision`, { action, remarks });
 }

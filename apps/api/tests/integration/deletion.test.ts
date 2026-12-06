@@ -10,7 +10,7 @@ import { createInstituteFixture, createRecruiterFixture, createStudentFixture } 
 import { clearOutbox, getOutbox } from '../../src/email/mailer';
 import { emailService } from '../../src/services/email.service';
 import { accountDeletionService } from '../../src/services/accountDeletion.service';
-import { readOne, writeQuery } from '../../src/db/neo4j';
+import { db } from '../../src/db/pool';
 import { emptyCriteria } from '@placenet/shared';
 
 const describeDb = hasTestDb ? describe : describe.skip;
@@ -51,9 +51,9 @@ async function approvedRequest(
 
 /** Moves every scheduled deletion into the past and runs the housekeeping pass. */
 async function finaliseDueNow(): Promise<number> {
-  await writeQuery('MATCH (n:PendingDeletion) SET n.deletionScheduledAt = $past', {
-    past: new Date(Date.now() - 1000).toISOString(),
-  });
+  const past = new Date(Date.now() - 1000).toISOString();
+  await db.execute('UPDATE accounts SET deletion_scheduled_at = $1 WHERE deletion_scheduled_at IS NOT NULL', [past]);
+  await db.execute('UPDATE institutes SET deletion_scheduled_at = $1 WHERE deletion_scheduled_at IS NOT NULL', [past]);
   return accountDeletionService.finaliseDue(new Date().toISOString());
 }
 
@@ -199,11 +199,11 @@ describeDb('scheduled account deletion', () => {
       expect(shortlist.body.items[0]).toMatchObject({ studentId: student.studentId, deleted: true, fullName: null });
       expect(shortlist.body.items[0].email).toBeNull();
 
-      const tombstone = await readOne<{ instituteId: string }>(
-        'MATCH (s:DeletedStudent {id: $id}) RETURN s.instituteId AS instituteId',
-        { id: student.studentId },
+      const tombstone = await db.queryOne<{ institute_id: string }>(
+        'SELECT institute_id FROM students WHERE id = $1 AND deleted_at IS NOT NULL',
+        [student.studentId],
       );
-      expect(tombstone?.instituteId).toBe(institute.instituteId);
+      expect(tombstone?.institute_id).toBe(institute.instituteId);
     });
 
     it('does not let a student restore themselves from a reset link', async () => {
@@ -458,9 +458,10 @@ describeDb('scheduled account deletion', () => {
         ).status,
       ).toBe(401);
 
-      const skills = await readOne<{ total: number }>('MATCH (k:Skill {instituteId: $id}) RETURN count(k) AS total', {
-        id: doomed.instituteId,
-      });
+      const skills = await db.queryOne<{ total: number }>(
+        'SELECT count(*)::int AS total FROM skills WHERE institute_id = $1',
+        [doomed.instituteId],
+      );
       expect(skills?.total).toBe(0);
 
       // The unrelated institute is untouched.

@@ -2,13 +2,13 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { env } from '../config/env';
 
 /**
- * Secrets that are handed to a user (OTPs, link tokens, institute student codes)
- * are never stored in plaintext. Two different strategies are used:
+ * Secrets that are handed to a user (OTPs and link tokens) are never stored in
+ * plaintext. Two different strategies are used:
  *
  *  - OTPs are short (6 digits), so they are keyed with a server-side secret.
  *    A database dump alone is not enough to brute-force them offline.
- *  - Link tokens and student codes are long and random, so a plain SHA-256 is
- *    already safe; the same helper keeps the storage format uniform.
+ *  - Link tokens are long and random, so a plain SHA-256 is already safe; the
+ *    same helper keeps the storage format uniform.
  */
 
 const pepper = `${env.SESSION_SECRET}:placenet`;
@@ -38,25 +38,18 @@ export function hashToken(token: string): string {
 
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNPQRSTUVWXYZ23456789';
 
-/** 32 characters from an unambiguous alphabet (no O/0/I/1). */
-export function generateStudentCode(): string {
-  const bytes = randomBytes(32);
-  let code = '';
-  for (let index = 0; index < 32; index += 1) {
-    code += CODE_ALPHABET[bytes[index]! % CODE_ALPHABET.length];
+/**
+ * A readable random password for the one account that is created by the server
+ * itself (the Placenet administrator). It is printed once and never stored in
+ * plaintext.
+ */
+export function generatePassword(length = 20): string {
+  const bytes = randomBytes(length);
+  let password = '';
+  for (let index = 0; index < length; index += 1) {
+    password += CODE_ALPHABET[bytes[index]! % CODE_ALPHABET.length];
   }
-  return code;
-}
-
-export function hashStudentCode(instituteId: string, code: string): string {
-  return createHmac('sha256', pepper)
-    .update(`student-code:${instituteId}:${code.trim().toUpperCase()}`)
-    .digest('hex');
-}
-
-export function verifyStudentCode(instituteId: string, code: string, expectedHash: string | null): boolean {
-  if (!expectedHash) return false;
-  return safeEqual(hashStudentCode(instituteId, code), expectedHash);
+  return password;
 }
 
 /** Constant-time comparison that tolerates different lengths. */

@@ -1,73 +1,85 @@
 import { env } from '../../src/config/env';
-import { closeDriver, openSession, readQuery, setNeo4jConfig, verifyConnectivity } from '../../src/db/neo4j';
-import { initializeSchema } from '../../src/db/schema';
+import { closePool, db, setDatabaseUrl, verifyConnectivity } from '../../src/db/pool';
+import { runMigrations } from '../../src/db/migrate';
 
 /**
- * Integration tests need a real Neo4j instance. They are opt-in: set the
- * TEST_NEO4J_* variables to run them, otherwise the suites skip themselves and
+ * Integration tests need a real PostgreSQL database. They are opt-in: set
+ * TEST_DATABASE_URL to run them, otherwise the suites skip themselves and
  * `npm test` stays green on a machine without a database.
  *
- * The suite wipes the target database between runs, so pointing it at a
- * database that holds real data is refused unless
- * TEST_NEO4J_ALLOW_SHARED_DB=true is set explicitly.
+ * The suite empties every table between runs, so pointing it at the database
+ * that holds real data is refused.
  */
-const config = {
-  uri: process.env.TEST_NEO4J_URI ?? '',
-  username: process.env.TEST_NEO4J_USERNAME ?? 'neo4j',
-  password: process.env.TEST_NEO4J_PASSWORD ?? '',
-  database: process.env.TEST_NEO4J_DATABASE ?? '',
+const testUrl = process.env.TEST_DATABASE_URL ?? '';
+
+const databaseName = (url: string): string => {
+  try {
+    return new URL(url).pathname.replace(/^\//, '');
+  } catch {
+    return '';
+  }
 };
 
-const allowShared = process.env.TEST_NEO4J_ALLOW_SHARED_DB === 'true';
-
-const missingPieces: string[] = [];
-if (!config.uri) missingPieces.push('TEST_NEO4J_URI');
-if (!config.password) missingPieces.push('TEST_NEO4J_PASSWORD');
-if (!config.database) missingPieces.push('TEST_NEO4J_DATABASE');
-
-const targetsDevDatabase = config.database === env.NEO4J_DATABASE && config.uri === env.NEO4J_URI;
+const appUrl = env.DATABASE_URL;
+const targetsDevDatabase =
+  Boolean(testUrl) &&
+  databaseName(testUrl) === databaseName(appUrl) &&
+  new URL(testUrl).host === new URL(appUrl).host;
 
 export const testDbSkipReason: string | null = (() => {
-  if (missingPieces.length > 0) {
-    return `integration tests skipped: set ${missingPieces.join(', ')} to run them`;
+  if (!testUrl) {
+    return 'integration tests skipped: set TEST_DATABASE_URL to run them';
   }
-  if (targetsDevDatabase && !allowShared) {
-    return 'integration tests skipped: TEST_NEO4J_DATABASE points at the development database. Use a dedicated database, or set TEST_NEO4J_ALLOW_SHARED_DB=true to accept that the database is wiped.';
+  if (targetsDevDatabase) {
+    return 'integration tests skipped: TEST_DATABASE_URL points at the development database. Use a dedicated database such as placenet_test.';
   }
   return null;
 })();
 
 export const hasTestDb = testDbSkipReason === null;
 
-/** Points the shared driver singleton at the test database. */
+/** Every table this project owns, in an order that TRUNCATE ... CASCADE accepts. */
+const TABLES = [
+  'shortlists',
+  'review_events',
+  'job_roles',
+  'hiring_requests',
+  'student_skills',
+  'educations',
+  'experiences',
+  'students',
+  'skills',
+  'courses',
+  'institute_admins',
+  'placenet_admins',
+  'recruiters',
+  'institutes',
+  'accounts',
+  'sessions',
+  'onboarding_requests',
+  'email_bans',
+  'pending_registrations',
+  'registration_requests',
+  'password_resets',
+  'rate_limits',
+];
+
 export function useTestDatabase(): void {
   if (!hasTestDb) throw new Error(String(testDbSkipReason));
-  setNeo4jConfig(config);
+  setDatabaseUrl(testUrl);
 }
 
 export async function connectTestDatabase(): Promise<void> {
   useTestDatabase();
   await verifyConnectivity();
-  await initializeSchema();
+  await runMigrations();
 }
 
 export async function resetDatabase(): Promise<void> {
   if (!hasTestDb) throw new Error(String(testDbSkipReason));
-  // `CALL { ... } IN TRANSACTIONS` is only allowed in an auto-commit query, so
-  // this bypasses the managed-transaction helper on purpose.
-  const session = openSession();
-  try {
-    await session.run('MATCH (n) CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS');
-  } finally {
-    await session.close();
-  }
+  await db.execute(`TRUNCATE ${TABLES.join(', ')} RESTART IDENTITY CASCADE`);
 }
 
 export async function disconnectTestDatabase(): Promise<void> {
-  await closeDriver();
-}
-
-export async function countNodes(): Promise<number> {
-  const rows = await readQuery<{ total: number }>('MATCH (n) RETURN count(n) AS total');
-  return rows[0]?.total ?? 0;
+  await closePool();
 }

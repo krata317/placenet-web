@@ -17,7 +17,7 @@
 # ---------------------------------------------------------------------------
 
 [Unit]
-Description=Placenet API (Express + Neo4j)
+Description=Placenet API (Express + PostgreSQL)
 After=network-online.target
 Wants=network-online.target
 
@@ -39,13 +39,13 @@ Environment=NODE_ENV=production
 
 ExecStart=/usr/bin/node /opt/placenet/apps/api/dist/index.js
 
-# The API stays up when Neo4j is briefly unavailable (AuraDB Free pauses after
-# inactivity) and reports itself unready on /api/health/ready instead of
+# The API stays up when PostgreSQL is briefly unavailable (a restart or a slow
+# query) and reports itself unready on /api/health/ready instead of
 # crash-looping. Restart only covers genuine process failures.
 Restart=on-failure
 RestartSec=5
 
-# Graceful shutdown: the API closes the HTTP server and the Neo4j driver on
+# Graceful shutdown: the API closes the HTTP server and the database pool on
 # SIGTERM, so 20 seconds is plenty.
 TimeoutStopSec=20
 KillSignal=SIGTERM
@@ -61,7 +61,8 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
-# The API only makes outbound Bolt connections to AuraDB.
+# The API only makes outbound TCP connections, to PostgreSQL on 127.0.0.1 and to
+# the SMTP server. No inbound sockets.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 StandardOutput=journal

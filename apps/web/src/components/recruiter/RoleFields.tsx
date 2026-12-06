@@ -15,6 +15,7 @@ export const RoleFields = ({
   setValue,
   skills,
   courses,
+  scoreSystem,
   onRemove,
   canRemove,
   instituteSelected,
@@ -26,13 +27,16 @@ export const RoleFields = ({
   setValue: UseFormSetValue<RequestFormValues>;
   skills: SkillSummary[];
   courses: CourseSummary[];
+  /** The target institute's scoring system, used for the minimum-score label. */
+  scoreSystem: { scoreType: 'PERCENTAGE' | 'CGPA'; scoreScale: number | null } | null;
   onRemove: () => void;
   canRemove: boolean;
   instituteSelected: boolean;
 }) => {
   const roleErrors = errors.roles?.[index];
   const base = `roles.${index}` as const;
-  const scoreType = watch(`${base}.undergradScoreType`);
+  const scoreType = scoreSystem?.scoreType ?? 'PERCENTAGE';
+  const scoreScale = scoreSystem?.scoreScale ?? null;
   const requiredSkillIds = watch(`${base}.requiredSkillIds`) ?? [];
   const optionalSkillIds = watch(`${base}.optionalSkillIds`) ?? [];
   const skillMode = watch(`${base}.skillMode`);
@@ -140,34 +144,21 @@ export const RoleFields = ({
           </Field>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Score type" htmlFor={`${base}-score-type`} error={roleErrors?.undergradScoreType?.message}>
-            <Select id={`${base}-score-type`} {...register(`${base}.undergradScoreType`)}>
-              <option value="">No minimum</option>
-              <option value="PERCENTAGE">Percentage</option>
-              <option value="CGPA">CGPA</option>
-            </Select>
-          </Field>
-          <Field
-            label={scoreType === 'CGPA' ? 'Minimum CGPA' : 'Minimum percentage'}
-            htmlFor={`${base}-score`}
-            error={roleErrors?.minUndergradScore?.message}
-          >
-            <Input
-              id={`${base}-score`}
-              type="number"
-              min={0}
-              step="0.01"
-              disabled={scoreType === ''}
-              {...register(`${base}.minUndergradScore`)}
-            />
-          </Field>
-          {scoreType === 'CGPA' ? (
-            <Field label="CGPA scale" htmlFor={`${base}-scale`} error={roleErrors?.undergradScoreScale?.message} hint="e.g. 10 or 4">
-              <Input id={`${base}-scale`} type="number" min={1} step="0.1" {...register(`${base}.undergradScoreScale`)} />
-            </Field>
-          ) : null}
-        </div>
+        <Field
+          label={scoreType === 'CGPA' ? (scoreScale ? `Minimum CGPA (out of ${scoreScale})` : 'Minimum CGPA') : 'Minimum percentage'}
+          htmlFor={`${base}-score`}
+          error={roleErrors?.minCourseScore?.message}
+          hint="Leave blank for no minimum. Your institute's own scoring system is used."
+        >
+          <Input
+            id={`${base}-score`}
+            type="number"
+            min={0}
+            max={scoreType === 'CGPA' ? scoreScale ?? undefined : 100}
+            step="0.01"
+            {...register(`${base}.minCourseScore`)}
+          />
+        </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Graduation years" htmlFor={`${base}-years`} error={roleErrors?.graduationYears?.message} hint="Comma separated">

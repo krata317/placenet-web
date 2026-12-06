@@ -39,9 +39,10 @@ complete record of every decision.
 
 ## How a round works
 
-1. **Verified** — institutes are matched to the official AISHE directory,
-   recruiters confirm a company mailbox, and students request to join with their
-   institute code. The placement team approves each request.
+1. **Verified** — institutes pick themselves from the official AISHE directory
+   and recruiters confirm a company mailbox. Both requests go to the Placenet
+   administrator, who approves or declines them. Students pick a registered
+   institute and ask its placement team to let them in.
 2. **Requested** — a recruiter picks the institutes and roles, with the criteria
    that actually matter: course, scores, backlogs, skills.
 3. **Reviewed** — the placement team approves the request, asks for changes, or
@@ -53,18 +54,23 @@ complete record of every decision.
 
 | You are | Start here |
 | --- | --- |
-| A student | Create a student account — you will need the code from your placement team. |
+| A student | Create a student account — pick your institute from the list and send a join request. |
 | A recruiter | Create a recruiter account — all you need is a company name and work email. |
-| An institute | Register your institute — have your AISHE code to hand. |
+| An institute | Register your institute — find it in the AISHE directory, then send the request. |
 
 Already have an account? Sign in.
 
 ## Running locally
 
 ```bash
-cp .env.example .env   # then set NEO4J_* and a long SESSION_SECRET
+# one-time: create the role and the two databases (psql as the postgres user)
+#   CREATE ROLE placenet LOGIN PASSWORD 'placenet';
+#   CREATE DATABASE placenet OWNER placenet;
+#   CREATE DATABASE placenet_test OWNER placenet;
+
+cp .env.example .env   # then set DATABASE_URL and a long SESSION_SECRET
 npm install            # install dependencies
-npm run db:init        # create constraints and indexes
+npm run db:init        # apply the SQL migrations
 npm run dev            # API on :4000, web on :5173
 ```
 
@@ -80,33 +86,34 @@ npm run db:check       # what the database currently holds
 The browser suite needs a running stack and a seeded institute:
 
 ```bash
-npm run db:seed                                   # prints an institute code
-E2E_STUDENT_CODE=<that code> npm run test:e2e     # API on :4000, web on :5173
+npm run db:seed -- --confirm=placenet   # a ready-to-use institute
+npm run test:e2e                        # API on :4000, web on :5173
 ```
 
 It uses the locally installed Chrome, creates its own student each run, and
 covers onboarding, scheduled removal and the shell layout.
 
 Configuration lives in `.env` at the repository root; `.env.example` documents
-every value. Neo4j is the only datastore — point `NEO4J_URI`, `NEO4J_USERNAME`,
-`NEO4J_PASSWORD` and `NEO4J_DATABASE` at any instance, then run `npm run db:init`
-once.
+every value. PostgreSQL is the only datastore — point `DATABASE_URL` at any
+instance, then run `npm run db:init` once. Migrations live in
+`apps/api/migrations/` and are applied in filename order, each in its own
+transaction, recorded in `schema_migrations`.
 
 Email uses a safe local mode by default: messages are written to the API log
 instead of being sent, which is enough to complete registration and password
 flows while developing. Set `EMAIL_TRANSPORT=smtp` and the `SMTP_*` values to
 deliver real mail.
 
-The integration tests wipe the database they target, so they only run when
-`TEST_NEO4J_*` is set. Point them at a dedicated database name; if you must use
-the application database, also set `TEST_NEO4J_ALLOW_SHARED_DB=true`. Without
-those values the integration suites skip and the unit suites still run.
+The integration tests empty every table in the database they target, so they
+only run when `TEST_DATABASE_URL` is set and it names a different database from
+`DATABASE_URL`. Without it the integration suites skip and the unit suites
+still run.
 
 ## Stack
 
 React 18, Vite, TypeScript and Tailwind CSS on the front end. Node.js, Express,
-TypeScript and Neo4j on the back end. Vitest, React Testing Library and Supertest
-for tests.
+TypeScript and PostgreSQL on the back end. Vitest, React Testing Library and
+Supertest for tests.
 
 ## License
 

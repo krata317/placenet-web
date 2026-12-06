@@ -7,8 +7,9 @@ import {
   httpUrlSchema,
   jobCriteriaSchema,
   passwordSchema,
+  ongoingSchema,
   reviewDecisionSchema,
-  undergradSchema,
+  studentSetupSchema,
 } from '@placenet/shared';
 
 /** Collects the field paths that failed validation, for readable assertions. */
@@ -56,44 +57,79 @@ describe('httpUrlSchema', () => {
   });
 });
 
-describe('undergradSchema score rules', () => {
-  const base = { courseId: 'crs_cs', institution: 'NIT', passingYear: 2026 };
+describe('ongoingSchema', () => {
+  const base = { courseId: 'crs_cs', passingYear: 2026, activeBacklogs: 0 };
 
-  it('accepts a percentage within range', () => {
-    expect(undergradSchema.safeParse({ ...base, scoreType: 'PERCENTAGE', scoreValue: 82, scoreScale: null }).success).toBe(true);
+  it('accepts a score inside the allowed range', () => {
+    expect(ongoingSchema.safeParse({ ...base, scoreValue: 82 }).success).toBe(true);
   });
 
-  it('rejects a percentage above 100', () => {
-    const result = undergradSchema.safeParse({ ...base, scoreType: 'PERCENTAGE', scoreValue: 120, scoreScale: null });
+  it('accepts a score above 100 at the schema level, because CGPA is valid there', () => {
+    // The institute's own system decides whether 82 is a percentage or a CGPA;
+    // the service rejects a percentage above 100 with the institute's scale.
+    expect(ongoingSchema.safeParse({ ...base, scoreValue: 120 }).success).toBe(true);
+  });
+
+  it('rejects an absurd score', () => {
+    const result = ongoingSchema.safeParse({ ...base, scoreValue: 1001 });
 
     expect(result.success).toBe(false);
     expect(errorPaths(result)).toContain('scoreValue');
   });
 
-  it('requires a scale for a CGPA score', () => {
-    const result = undergradSchema.safeParse({ ...base, scoreType: 'CGPA', scoreValue: 8.2, scoreScale: null });
+  it('requires a course', () => {
+    const result = ongoingSchema.safeParse({ ...base, courseId: '', scoreValue: 82 });
 
     expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('scoreScale');
+    expect(errorPaths(result)).toContain('courseId');
   });
 
-  it('rejects a CGPA that exceeds its own scale', () => {
-    const result = undergradSchema.safeParse({ ...base, scoreType: 'CGPA', scoreValue: 9.4, scoreScale: 4 });
+  it('requires a whole-number backlog count', () => {
+    const result = ongoingSchema.safeParse({ ...base, scoreValue: 82, activeBacklogs: 1.5 });
 
     expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('scoreValue');
+    expect(errorPaths(result)).toContain('activeBacklogs');
   });
 
   it('ignores unknown keys so the UI can post a wider form payload', () => {
-    const result = undergradSchema.safeParse({
-      ...base,
-      scoreType: 'CGPA',
-      scoreValue: 8.2,
-      scoreScale: 10,
-      confirmPassword: 'irrelevant',
-    });
+    const result = ongoingSchema.safeParse({ ...base, scoreValue: 82, confirmPassword: 'irrelevant' });
 
     expect(result.success).toBe(true);
+  });
+});
+
+describe('studentSetupSchema', () => {
+  const base = {
+    gender: 'FEMALE',
+    resumeUrl: 'https://example.com/resume.pdf',
+    courseId: 'crs_cs',
+    minorCourseId: null,
+    class10: { board: 'CBSE', passingYear: 2020, scoreValue: 88 },
+    class12: { board: 'CBSE', stream: 'Science', passingYear: 2022, scoreValue: 84 },
+    course: { scoreValue: 8.4, passingYear: 2026, activeBacklogs: 0 },
+    minor: null,
+  };
+
+  it('accepts a complete setup without a minor course', () => {
+    expect(studentSetupSchema.safeParse(base).success).toBe(true);
+  });
+
+  it('requires the minor details when a minor course is chosen', () => {
+    const result = studentSetupSchema.safeParse({ ...base, minorCourseId: 'crs_math' });
+
+    expect(result.success).toBe(false);
+    expect(errorPaths(result)).toContain('minor');
+  });
+
+  it('refuses a minor course that is the same as the main course', () => {
+    const result = studentSetupSchema.safeParse({
+      ...base,
+      minorCourseId: 'crs_cs',
+      minor: { scoreValue: 7.5, passingYear: 2026, activeBacklogs: 0 },
+    });
+
+    expect(result.success).toBe(false);
+    expect(errorPaths(result)).toContain('minorCourseId');
   });
 });
 
@@ -149,32 +185,31 @@ describe('jobCriteriaSchema', () => {
     }
   });
 
-  it('rejects a minimum score without a score type', () => {
-    const result = jobCriteriaSchema.safeParse({ minUndergradScore: 70 });
+  it('accepts a minimum score without a type, because the institute supplies it', () => {
+    const result = jobCriteriaSchema.safeParse({ minCourseScore: 70 });
 
-    expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('undergradScoreType');
+    expect(result.success).toBe(true);
   });
 
   it('rejects a CGPA requirement without a scale', () => {
-    const result = jobCriteriaSchema.safeParse({ undergradScoreType: 'CGPA', minUndergradScore: 7 });
+    const result = jobCriteriaSchema.safeParse({ courseScoreType: 'CGPA', minCourseScore: 7 });
 
     expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('undergradScoreScale');
+    expect(errorPaths(result)).toContain('courseScoreScale');
   });
 
   it('rejects a minimum CGPA larger than the scale', () => {
-    const result = jobCriteriaSchema.safeParse({ undergradScoreType: 'CGPA', minUndergradScore: 9, undergradScoreScale: 4 });
+    const result = jobCriteriaSchema.safeParse({ courseScoreType: 'CGPA', minCourseScore: 9, courseScoreScale: 4 });
 
     expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('minUndergradScore');
+    expect(errorPaths(result)).toContain('minCourseScore');
   });
 
   it('rejects a percentage requirement above 100', () => {
-    const result = jobCriteriaSchema.safeParse({ undergradScoreType: 'PERCENTAGE', minUndergradScore: 120 });
+    const result = jobCriteriaSchema.safeParse({ courseScoreType: 'PERCENTAGE', minCourseScore: 120 });
 
     expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('minUndergradScore');
+    expect(errorPaths(result)).toContain('minCourseScore');
   });
 
   it('rejects a skill listed as both required and preferred', () => {

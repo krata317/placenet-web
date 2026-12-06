@@ -1,4 +1,4 @@
-export type Role = 'STUDENT' | 'RECRUITER' | 'INSTITUTE_ADMIN';
+export type Role = 'STUDENT' | 'RECRUITER' | 'INSTITUTE_ADMIN' | 'PLACENET_ADMIN';
 
 /** Why an account is scheduled for deletion. */
 export type DeletionSource = 'SELF' | 'INSTITUTE' | 'INSTITUTE_CLOSED';
@@ -17,6 +17,13 @@ export interface Institute {
   website: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
+  /**
+   * How this institute records course scores. Chosen once during setup and
+   * applied to every course record, so scores are always comparable.
+   */
+  scoreType: ScoreType;
+  /** Set when `scoreType` is CGPA; null for a percentage institute. */
+  scoreScale: number | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -29,9 +36,17 @@ export interface InstituteSummary {
   aisheCode: string;
   state: string;
   district: string;
+  /** How this institute records course scores. */
+  scoreType: ScoreType;
+  scoreScale: number | null;
 }
 
-export type EducationLevel = 'CLASS_10' | 'CLASS_12' | 'UNDERGRAD' | 'POSTGRAD';
+/**
+ * The four academic records a student holds. `ONGOING` is the course they are
+ * studying now; `MINOR` is an optional second course. Class 10 and Class 12 are
+ * always percentages.
+ */
+export type EducationLevel = 'CLASS_10' | 'CLASS_12' | 'ONGOING' | 'MINOR';
 
 export type ScoreType = 'PERCENTAGE' | 'CGPA';
 
@@ -57,18 +72,19 @@ export interface EducationRecord {
   board: string | null;
   stream: string | null;
   /**
-   * The institute course, for undergraduate and postgraduate records. Each
-   * institute defines its own list, so "B.Tech Computer Science" and
-   * "Bachelor of Technology - CS" never have to be reconciled by hand.
+   * The institute course, for the ongoing and minor records. Each institute
+   * defines its own list, so no two spellings of the same course have to be
+   * reconciled by hand.
    */
   courseId: string | null;
   /** The course name as it read when the record was saved. */
   courseName: string | null;
-  institution: string | null;
   passingYear: number | null;
   scoreType: ScoreType | null;
   scoreValue: number | null;
   scoreScale: number | null;
+  /** Only meaningful for ONGOING and MINOR: the live backlog count. */
+  activeBacklogs: number | null;
 }
 
 export interface ExperienceRecord {
@@ -117,9 +133,8 @@ export interface StudentProfile {
   linkedin: string | null;
   github: string | null;
   portfolio: string | null;
-  /** A publicly readable link to the student's resume. Collected at onboarding. */
+  /** A publicly readable link to the student's resume. Collected during setup. */
   resumeUrl: string | null;
-  activeBacklogs: number | null;
   emailNotifications: boolean;
   createdAt: string;
   updatedAt: string;
@@ -131,9 +146,10 @@ export interface StudentProfile {
 export interface JobCriteria {
   minClass10Percentage: number | null;
   minClass12Percentage: number | null;
-  undergradScoreType: ScoreType | null;
-  minUndergradScore: number | null;
-  undergradScoreScale: number | null;
+  /** Always the institute's own scoring system; filled in by the server. */
+  courseScoreType: ScoreType | null;
+  minCourseScore: number | null;
+  courseScoreScale: number | null;
   /** Course ids from the institute's own catalogue. Empty means any course. */
   allowedCourseIds: string[];
   graduationYears: number[];
@@ -232,17 +248,19 @@ export interface CandidateEvaluation {
   matchedSkills: string[];
   missingSkills: string[];
   reasons: string[];
-  undergrad: {
+  /** The course the student is studying now. Null until they complete setup. */
+  ongoing: {
     courseName: string | null;
-    institution: string | null;
     passingYear: number | null;
     scoreType: ScoreType | null;
     scoreValue: number | null;
     scoreScale: number | null;
+    activeBacklogs: number | null;
   } | null;
+  /** The optional minor course, shown for context but not used for eligibility. */
+  minorCourseName: string | null;
   class10Percentage: number | null;
   class12Percentage: number | null;
-  activeBacklogs: number | null;
   experienceMonths: number;
   skills: string[];
   shortlistStatus: ShortlistStatus | null;
@@ -252,6 +270,8 @@ export interface CandidateEvaluation {
 export interface RecruiterProfile {
   id: string;
   email: string;
+  /** Null until the recruiter completes the first-login step. */
+  username: string | null;
   companyName: string;
   website: string | null;
   contactPersonName: string;
@@ -268,6 +288,11 @@ export interface AuthUser {
   email: string;
   displayName: string;
   username?: string;
+  /**
+   * True until the account finishes the one-time setup that follows approval.
+   * While it is true the app sends the account straight to its setup screen.
+   */
+  needsSetup: boolean;
   /** The institute this account belongs to. Resolved from the database on every request. */
   institute: InstituteSummary | null;
   emailNotifications: boolean;
@@ -325,11 +350,11 @@ export interface InstituteStudentListItem {
   state: string | null;
   activeBacklogs: number | null;
   createdAt: string;
-  undergradCourse: string | null;
-  undergradPassingYear: number | null;
-  undergradScoreType: ScoreType | null;
-  undergradScoreValue: number | null;
-  undergradScoreScale: number | null;
+  courseName: string | null;
+  coursePassingYear: number | null;
+  courseScoreType: ScoreType | null;
+  courseScoreValue: number | null;
+  courseScoreScale: number | null;
   skillCount: number;
   /** True while the institute has scheduled this student for deletion. */
   pendingDeletion: boolean;
@@ -349,6 +374,16 @@ export interface DispatchSummary {
 }
 
 /** Returned by the AISHE lookup so the form can show the official record. */
+/** One institute in the bundled AISHE directory, as the picker shows it. */
+export interface InstitutionOption {
+  aisheCode: string;
+  name: string;
+  state: string;
+  district: string;
+  /** True when the institute already has an account on Placenet. */
+  registered: boolean;
+}
+
 export interface InstitutionLookup {
   aisheCode: string;
   name: string;
@@ -360,19 +395,69 @@ export interface RegistrationStartResult {
   pendingId: string;
   email: string;
   expiresAt: string;
-  /** Present for institute registrations: the official AISHE record that was verified. */
+  /** Present for institute registrations: the official AISHE record that was chosen. */
   institution?: InstitutionLookup;
 }
 
-export interface RegistrationLinkInfo {
-  type: RegistrationType;
-  email: string;
-  instituteName?: string;
-  instituteState?: string;
-  instituteDistrict?: string;
-  aisheCode?: string;
-  companyName?: string;
+/** Returned once the mailbox is verified; the token authorises the request. */
+export interface RegistrationVerifyResult {
+  requestToken: string;
   expiresAt: string;
+}
+
+export type RegistrationRequestKind = 'INSTITUTE' | 'RECRUITER';
+export type RegistrationRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+/** One institute or recruiter waiting for the Placenet admin's decision. */
+export interface RegistrationRequestSummary {
+  id: string;
+  kind: RegistrationRequestKind;
+  email: string;
+  status: RegistrationRequestStatus;
+  description: string | null;
+  instituteName: string | null;
+  aisheCode: string | null;
+  state: string | null;
+  district: string | null;
+  companyName: string | null;
+  website: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  /** The admin's note, sent to the applicant with the decision email. */
+  remarks: string | null;
+}
+
+export interface RegistrationSubmitResult {
+  requestId: string;
+  status: 'PENDING';
+}
+
+/** The Placenet admin's overview counts. */
+export interface AdminStats {
+  institutes: number;
+  students: number;
+  recruiters: number;
+  pendingRequests: number;
+}
+
+export interface AdminInstituteRow {
+  id: string;
+  name: string;
+  aisheCode: string;
+  state: string;
+  district: string;
+  studentCount: number;
+  createdAt: string;
+}
+
+export interface AdminRecruiterRow {
+  id: string;
+  companyName: string;
+  email: string;
+  username: string | null;
+  requestCount: number;
+  createdAt: string;
 }
 
 /** A skill in an institute's catalogue, as its administrator sees it. */
@@ -459,9 +544,6 @@ export interface OnboardingRequestSummary {
   fullName: string;
   email: string;
   rollNumber: string;
-  gender: Gender | null;
-  /** The resume link the student supplied, so the approver can read it first. */
-  resumeUrl: string | null;
   status: OnboardingStatus;
   createdAt: string;
   expiresAt: string;
@@ -505,7 +587,7 @@ export interface NotificationPage extends Paginated<NotificationRecord> {
   unread: number;
 }
 
-/** The institute's own settings screen. The student code itself is never returned. */
+/** The institute's own settings screen. */
 export interface InstituteSettings {
   id: string;
   aisheCode: string;
@@ -515,19 +597,7 @@ export interface InstituteSettings {
   website: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
+  scoreType: ScoreType;
+  scoreScale: number | null;
   active: boolean;
-  studentCodeUpdatedAt: string | null;
-}
-
-/** Returned when the institute student code is generated or rotated. */
-export interface StudentCodeResult {
-  code: string;
-  updatedAt: string;
-}
-
-/** Returned when an administrator reveals the current code. */
-export interface StudentCodeReveal {
-  /** Null when the code predates encrypted storage; rotating fixes that. */
-  code: string | null;
-  updatedAt: string | null;
 }

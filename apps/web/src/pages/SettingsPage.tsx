@@ -1,15 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Building2, Eye, EyeOff, KeyRound, ShieldAlert, Trash2 } from 'lucide-react';
-import type { BannedEmail, InstituteSettings, StudentCodeResult, StudentCodeReveal } from '@placenet/shared';
+import { ArrowRight, Building2, ShieldAlert, Trash2 } from 'lucide-react';
+import type { BannedEmail, InstituteSettings } from '@placenet/shared';
 import { Alert, LoadingState, PageHeader, Spinner } from '@/components/ui/feedback';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Field, Input, PasswordInput } from '@/components/ui/form';
 import { api, errorMessage } from '@/lib/api';
@@ -18,6 +16,7 @@ import { meQueryKey, useCurrentUser } from '@/hooks/useAuth';
 const roleLabel = (role: string): string => {
   if (role === 'STUDENT') return 'Student';
   if (role === 'RECRUITER') return 'Recruiter';
+  if (role === 'PLACENET_ADMIN') return 'Platform administrator';
   return 'Institute administrator';
 };
 
@@ -32,7 +31,7 @@ const deletionConsequences = (role: string): string[] => {
     ];
   }
   return [
-    'You are signed out everywhere, and your institute, its students and its skill catalogue are hidden immediately.',
+    'You are signed out everywhere, and your institute, its students and its course catalogue are hidden immediately.',
     'Nothing is deleted for 14 days. Sign in before then and choose “Keep my account” to bring everything back.',
     'After 14 days, the institute, every student account under it and their data are deleted permanently.',
     'Recruiters keep the requests they sent you as read-only history.',
@@ -73,13 +72,9 @@ export const SettingsPage = () => {
   const { user, isLoading } = useCurrentUser();
   const queryClient = useQueryClient();
 
-  const [code, setCode] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<string | null>(null);
-  const [revealMissing, setRevealMissing] = useState(false);
   const [website, setWebsite] = useState<string | null>(null);
   const [contactEmail, setContactEmail] = useState<string | null>(null);
   const [contactPhone, setContactPhone] = useState<string | null>(null);
-  const [confirmRotate, setConfirmRotate] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState('');
@@ -118,33 +113,6 @@ export const SettingsPage = () => {
     },
   });
 
-  const rotate = useMutation({
-    mutationFn: () => api.post<StudentCodeResult>('/institute/settings/student-code'),
-    onSuccess: (data) => {
-      setCode(data.code);
-      setRevealed(null);
-      setRevealMissing(false);
-      setConfirmRotate(false);
-      queryClient.invalidateQueries({ queryKey: ['institute', 'settings'] });
-    },
-  });
-
-  const reveal = useMutation({
-    mutationFn: () => api.get<StudentCodeReveal>('/institute/settings/student-code'),
-    onSuccess: (data) => {
-      setRevealed(data.code);
-      setRevealMissing(!data.code);
-    },
-  });
-
-  const visibleCode = code ?? revealed;
-  const hideCode = () => {
-    setCode(null);
-    setRevealed(null);
-    setRevealMissing(false);
-    reveal.reset();
-  };
-
   const saveInstitute = useMutation({
     mutationFn: () =>
       api.put('/institute/settings', {
@@ -169,6 +137,10 @@ export const SettingsPage = () => {
   if (isLoading || !user) return <LoadingState label="Loading settings" />;
 
   const enabled = notifications.data?.emailNotifications ?? true;
+  const scoringLabel =
+    institute.data?.scoreType === 'CGPA'
+      ? `CGPA${institute.data.scoreScale ? ` out of ${institute.data.scoreScale}` : ''}`
+      : 'Percentage';
 
   return (
     <div className="space-y-6">
@@ -253,7 +225,7 @@ export const SettingsPage = () => {
 
           <div className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-[12px] leading-relaxed text-muted-foreground">
             <p className="font-medium text-foreground">Security emails are always sent</p>
-            <p className="mt-1">Verification codes, registration links and password resets are never affected by this setting.</p>
+            <p className="mt-1">Verification codes and password resets are never affected by this setting.</p>
           </div>
 
           {toggleNotifications.isError ? <Alert tone="error">{errorMessage(toggleNotifications.error)}</Alert> : null}
@@ -261,140 +233,71 @@ export const SettingsPage = () => {
       </Card>
 
       {isInstituteAdmin ? (
-        <>
-          <Card>
-            <CardHeader>
-              <CardTitle>Institute code</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-[13px] leading-relaxed text-muted-foreground">
-                Students use this code to join your institute. Keep it somewhere safe — only administrators can see it.
-              </p>
-
-              {visibleCode ? (
-                <div className="rounded-xl border border-border bg-muted/30 p-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                    {code ? 'New code' : 'Current code'}
+        <Card>
+          <CardHeader>
+            <CardTitle>Institute details</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {institute.isLoading ? (
+              <LoadingState label="Loading institute" />
+            ) : institute.isError ? (
+              <Alert tone="error">{errorMessage(institute.error)}</Alert>
+            ) : (
+              <form
+                className="space-y-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  saveInstitute.mutate();
+                }}
+              >
+                <div className="rounded-xl border border-border bg-muted/30 px-4 py-3">
+                  <p className="text-[13px] font-medium text-foreground">{institute.data?.name}</p>
+                  <p className="text-[12px] text-muted-foreground">
+                    AISHE {institute.data?.aisheCode} · {institute.data?.district}, {institute.data?.state}
                   </p>
-                  <div className="mt-2 flex items-center gap-3">
-                    <code className="flex-1 break-all font-mono text-[13px] leading-relaxed text-foreground">
-                      {visibleCode}
-                    </code>
-                    <CopyButton value={visibleCode} />
-                  </div>
+                  <p className="mt-1 text-[12px] text-muted-foreground">
+                    Course scores are recorded as <span className="font-medium text-foreground">{scoringLabel}</span>.
+                  </p>
                 </div>
-              ) : revealMissing ? (
-                <Alert tone="info" title="This code can't be shown">
-                  It was created before codes could be stored securely. Generate a new one to see it.
-                </Alert>
-              ) : (
-                <p className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-5 text-[13px] text-muted-foreground">
-                  The code is hidden until you ask for it.
-                </p>
-              )}
 
-              {rotate.isError ? <Alert tone="error">{errorMessage(rotate.error)}</Alert> : null}
-              {reveal.isError ? <Alert tone="error">{errorMessage(reveal.error)}</Alert> : null}
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => (visibleCode ? hideCode() : reveal.mutate())}
-                  disabled={reveal.isPending || rotate.isPending}
-                >
-                  {reveal.isPending ? (
-                    <Spinner />
-                  ) : visibleCode ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                  {visibleCode ? 'Hide code' : 'Show current code'}
-                </Button>
-                <Button variant="outline" onClick={() => setConfirmRotate(true)} disabled={rotate.isPending}>
-                  {rotate.isPending ? <Spinner /> : <KeyRound className="h-4 w-4" />}
-                  Generate new code
-                </Button>
-                <span className="text-[12px] text-muted-foreground">
-                  {institute.data?.studentCodeUpdatedAt
-                    ? `Last changed ${new Date(institute.data.studentCodeUpdatedAt).toLocaleString()}`
-                    : 'Never changed'}
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Institute details</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {institute.isLoading ? (
-                <LoadingState label="Loading institute" />
-              ) : institute.isError ? (
-                <Alert tone="error">{errorMessage(institute.error)}</Alert>
-              ) : (
-                <form
-                  className="space-y-5"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    saveInstitute.mutate();
-                  }}
-                >
-                  <div className="rounded-xl border border-border bg-muted/30 px-4 py-3">
-                    <p className="text-[13px] font-medium text-foreground">{institute.data?.name}</p>
-                    <p className="text-[12px] text-muted-foreground">
-                      AISHE {institute.data?.aisheCode} · {institute.data?.district}, {institute.data?.state}
-                    </p>
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Contact email" htmlFor="contactEmail">
-                      <Input
-                        id="contactEmail"
-                        type="email"
-                        defaultValue={institute.data?.contactEmail ?? ''}
-                        onChange={(event) => setContactEmail(event.target.value)}
-                      />
-                    </Field>
-                    <Field label="Contact phone" htmlFor="contactPhone">
-                      <Input
-                        id="contactPhone"
-                        defaultValue={institute.data?.contactPhone ?? ''}
-                        onChange={(event) => setContactPhone(event.target.value)}
-                      />
-                    </Field>
-                  </div>
-
-                  <Field label="Website" htmlFor="website">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Contact email" htmlFor="contactEmail">
                     <Input
-                      id="website"
-                      defaultValue={institute.data?.website ?? ''}
-                      placeholder="https://"
-                      onChange={(event) => setWebsite(event.target.value)}
+                      id="contactEmail"
+                      type="email"
+                      defaultValue={institute.data?.contactEmail ?? ''}
+                      onChange={(event) => setContactEmail(event.target.value)}
                     />
                   </Field>
+                  <Field label="Contact phone" htmlFor="contactPhone">
+                    <Input
+                      id="contactPhone"
+                      defaultValue={institute.data?.contactPhone ?? ''}
+                      onChange={(event) => setContactPhone(event.target.value)}
+                    />
+                  </Field>
+                </div>
 
-                  {saveInstitute.isError ? <Alert tone="error">{errorMessage(saveInstitute.error)}</Alert> : null}
-                  {saveInstitute.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
+                <Field label="Website" htmlFor="website">
+                  <Input
+                    id="website"
+                    defaultValue={institute.data?.website ?? ''}
+                    placeholder="https://"
+                    onChange={(event) => setWebsite(event.target.value)}
+                  />
+                </Field>
 
-                  <Button type="submit" disabled={saveInstitute.isPending}>
-                    {saveInstitute.isPending ? <Spinner /> : null}
-                    Save changes
-                  </Button>
-                </form>
-              )}
-            </CardContent>
-          </Card>
+                {saveInstitute.isError ? <Alert tone="error">{errorMessage(saveInstitute.error)}</Alert> : null}
+                {saveInstitute.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
 
-          <div className="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-[12px] leading-relaxed text-muted-foreground">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              Treat the institute code like a password. If it spreads too widely, generate a new one — students who
-              have already joined are unaffected.
-            </p>
-          </div>
-        </>
+                <Button type="submit" disabled={saveInstitute.isPending}>
+                  {saveInstitute.isPending ? <Spinner /> : null}
+                  Save changes
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
       ) : null}
 
       {isInstituteAdmin ? (
@@ -404,7 +307,7 @@ export const SettingsPage = () => {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              Addresses you chose to block when rejecting a request. Blocked addresses cannot join this institute.
+              Addresses you chose to block when rejecting a join request. Blocked addresses cannot join this institute.
               Unblock one here if you change your mind.
             </p>
 
@@ -442,7 +345,7 @@ export const SettingsPage = () => {
         </Card>
       ) : null}
 
-      {user.role !== 'STUDENT' ? (
+      {user.role !== 'STUDENT' && user.role !== 'PLACENET_ADMIN' ? (
         <Card className="border-destructive/30">
           <CardHeader>
             <CardTitle>Schedule deletion</CardTitle>
@@ -469,16 +372,15 @@ export const SettingsPage = () => {
         </Card>
       ) : null}
 
-      <ConfirmDialog
-        open={confirmRotate}
-        onOpenChange={setConfirmRotate}
-        title="Generate a new institute code?"
-        description="Students who already joined keep their accounts. Only future registrations need the new code."
-        confirmLabel="Generate"
-        tone="default"
-        busy={rotate.isPending}
-        onConfirm={() => rotate.mutate()}
-      />
+      {user.role === 'PLACENET_ADMIN' ? (
+        <div className="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-[12px] leading-relaxed text-muted-foreground">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            The platform administrator account cannot be deleted. Change its password from the admin sign-in page using
+            “Forgot password”, which emails a one-hour link.
+          </p>
+        </div>
+      ) : null}
 
       <Dialog
         open={deleteOpen}
@@ -498,7 +400,7 @@ export const SettingsPage = () => {
           <div className="space-y-4">
             <Alert tone="warning" title="Nothing is deleted today">
               {user.role === 'INSTITUTE_ADMIN'
-                ? 'Your institute, its students and its skill catalogue are hidden right away. Sign in before the date in your email to bring everything back.'
+                ? 'Your institute, its students and its course catalogue are hidden right away. Sign in before the date in your email to bring everything back.'
                 : 'Your account is hidden right away. Sign in before the date in your email to bring it back.'}
             </Alert>
 

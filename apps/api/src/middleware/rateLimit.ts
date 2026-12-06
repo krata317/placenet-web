@@ -1,7 +1,7 @@
 import rateLimit from 'express-rate-limit';
 import type { Store } from 'express-rate-limit';
 import { env } from '../config/env';
-import { Neo4jRateLimitStore } from './rateLimitStore';
+import { PgRateLimitStore } from './rateLimitStore';
 
 const rateLimitResponse = (message: string) => ({
   error: { code: 'RATE_LIMITED', message },
@@ -49,7 +49,7 @@ export const createRegisterLimiter = (options: LimiterOptions = {}) =>
     },
   });
 
-/** Verification codes and student codes are guesses at a secret, so they get a tighter window. */
+/** Verification codes and reset tokens are guesses at a secret, so they get a tighter window. */
 export const createVerificationLimiter = (options: LimiterOptions = {}) =>
   rateLimit({
     windowMs,
@@ -67,9 +67,9 @@ export const createVerificationLimiter = (options: LimiterOptions = {}) =>
 // counters are skipped under NODE_ENV=test. The limiter itself is still covered
 // by a dedicated test that builds its own instance through the factory above.
 // Each limiter gets its own prefix so login and registration counters never mix.
-export const loginLimiter = createLoginLimiter({ skip: env.isTest, store: new Neo4jRateLimitStore('login') });
-export const registerLimiter = createRegisterLimiter({ skip: env.isTest, store: new Neo4jRateLimitStore('register') });
+export const loginLimiter = createLoginLimiter({ skip: env.isTest, store: new PgRateLimitStore('login') });
+export const registerLimiter = createRegisterLimiter({ skip: env.isTest, store: new PgRateLimitStore('register') });
 export const verificationLimiter = createVerificationLimiter({
   skip: env.isTest,
-  store: new Neo4jRateLimitStore('verify'),
+  store: new PgRateLimitStore('verify'),
 });

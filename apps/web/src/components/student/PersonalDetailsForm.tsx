@@ -21,7 +21,6 @@ type ProfileFormValues = {
   github: string;
   portfolio: string;
   resumeUrl: string;
-  activeBacklogs: string;
 };
 
 const toValues = (profile: StudentProfile): ProfileFormValues => ({
@@ -35,7 +34,6 @@ const toValues = (profile: StudentProfile): ProfileFormValues => ({
   github: profile.github ?? '',
   portfolio: profile.portfolio ?? '',
   resumeUrl: profile.resumeUrl ?? '',
-  activeBacklogs: profile.activeBacklogs === null ? '' : String(profile.activeBacklogs),
 });
 
 export const PersonalDetailsForm = ({ profile }: { profile: StudentProfile }) => {
@@ -133,17 +131,6 @@ export const PersonalDetailsForm = ({ profile }: { profile: StudentProfile }) =>
         </Field>
         <Field label="Portfolio" htmlFor="portfolio" error={errors.portfolio?.message}>
           <Input id="portfolio" placeholder="https://…" {...register('portfolio')} />
-        </Field>
-      </div>
-
-      <div className="border-t border-border/70 pt-5">
-        <h3 className="text-[13px] font-semibold text-foreground">Placement details</h3>
-        <p className="text-[12px] text-muted-foreground">Used to check eligibility for roles that ask for it.</p>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Active backlogs" htmlFor="activeBacklogs" error={errors.activeBacklogs?.message} hint="Enter 0 if you have none.">
-          <Input id="activeBacklogs" type="number" min={0} max={60} {...register('activeBacklogs')} />
         </Field>
       </div>
 

@@ -8,9 +8,7 @@ export interface RoleFormValues {
   registrationUrl: string;
   minClass10Percentage: string;
   minClass12Percentage: string;
-  undergradScoreType: string;
-  minUndergradScore: string;
-  undergradScoreScale: string;
+  minCourseScore: string;
   allowedCourseIds: string[];
   graduationYears: string;
   maxActiveBacklogs: string;
@@ -37,9 +35,7 @@ export const emptyRole = (): RoleFormValues => ({
   registrationUrl: '',
   minClass10Percentage: '',
   minClass12Percentage: '',
-  undergradScoreType: '',
-  minUndergradScore: '',
-  undergradScoreScale: '',
+  minCourseScore: '',
   allowedCourseIds: [],
   graduationYears: '',
   maxActiveBacklogs: '',
@@ -59,9 +55,7 @@ export const emptyRequest = (): RequestFormValues => ({
 const criteriaToValues = (criteria: JobCriteria): Omit<RoleFormValues, 'title' | 'description' | 'location' | 'employmentType' | 'registrationUrl'> => ({
   minClass10Percentage: numToText(criteria.minClass10Percentage),
   minClass12Percentage: numToText(criteria.minClass12Percentage),
-  undergradScoreType: criteria.undergradScoreType ?? '',
-  minUndergradScore: numToText(criteria.minUndergradScore),
-  undergradScoreScale: numToText(criteria.undergradScoreScale),
+  minCourseScore: numToText(criteria.minCourseScore),
   allowedCourseIds: [...criteria.allowedCourseIds],
   graduationYears: criteria.graduationYears.join(', '),
   maxActiveBacklogs: numToText(criteria.maxActiveBacklogs),
@@ -110,9 +104,10 @@ export const valuesToPayload = (values: RequestFormValues) => ({
     criteria: {
       minClass10Percentage: numberOrNull(role.minClass10Percentage),
       minClass12Percentage: numberOrNull(role.minClass12Percentage),
-      undergradScoreType: role.undergradScoreType === '' ? null : role.undergradScoreType,
-      minUndergradScore: numberOrNull(role.minUndergradScore),
-      undergradScoreScale: numberOrNull(role.undergradScoreScale),
+      // The score system belongs to the institute; the server fills it in.
+      courseScoreType: null,
+      courseScoreScale: null,
+      minCourseScore: numberOrNull(role.minCourseScore),
       allowedCourseIds: role.allowedCourseIds,
       graduationYears: splitList(role.graduationYears)
         .map((item) => Number(item))

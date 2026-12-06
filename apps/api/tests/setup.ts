@@ -1,13 +1,13 @@
 /**
  * Global test setup for the API workspace.
  *
- * Unit tests never touch Neo4j, but every module they import transitively pulls
- * in `config/env.ts`, which refuses to start without a complete configuration.
- * Setting safe placeholder values here keeps the unit suite runnable on a clean
- * checkout with no `.env` file.
+ * Unit tests never touch the database, but every module they import transitively
+ * pulls in `config/env.ts`, which refuses to start without a complete
+ * configuration. Setting safe placeholder values here keeps the unit suite
+ * runnable on a clean checkout with no `.env` file.
  *
  * Integration tests opt in separately through `tests/helpers/db.ts` and are
- * skipped unless TEST_NEO4J_* is provided.
+ * skipped unless TEST_DATABASE_URL is provided.
  */
 
 process.env.NODE_ENV = 'test';
@@ -20,9 +20,6 @@ process.env.TRUST_PROXY ??= 'false';
 process.env.WEB_ORIGIN ??= 'http://localhost:5173';
 process.env.PORT ??= '4000';
 
-// Placeholders only. The driver is never opened by unit tests, and integration
-// tests overwrite this config with the TEST_NEO4J_* values before connecting.
-process.env.NEO4J_URI ??= 'neo4j://127.0.0.1:7687';
-process.env.NEO4J_USERNAME ??= 'neo4j';
-process.env.NEO4J_PASSWORD ??= 'placeholder-password';
-process.env.NEO4J_DATABASE ??= 'neo4j';
+// Placeholders only. No connection is opened by unit tests, and integration
+// tests point the pool at TEST_DATABASE_URL before connecting.
+process.env.DATABASE_URL ??= 'postgres://placeholder:placeholder@127.0.0.1:5432/placeholder';

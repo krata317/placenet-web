@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { hiringRequestCreateSchema, hiringRequestUpdateSchema, recruiterProfileSchema } from '@placenet/shared';
+import { hiringRequestCreateSchema, hiringRequestUpdateSchema, recruiterProfileSchema, recruiterSetupSchema } from '@placenet/shared';
 import { recruiterService } from '../services/recruiter.service';
+import { completeRecruiterSetup } from '../services/setup.service';
 import { requestService } from '../services/request.service';
 import { asyncHandler, parseBody } from '../lib/validation';
 import { currentUser, requireAuth, requireRole } from '../middleware/auth';
@@ -32,6 +33,21 @@ recruiterRouter.get(
   '/profile',
   asyncHandler(async (req, res) => {
     res.json(await recruiterService.getProfile(currentUser(req).id));
+  }),
+);
+
+/** The first sign-in: choose a username and optionally add contact details. */
+recruiterRouter.post(
+  '/setup',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(recruiterSetupSchema, req.body);
+    await completeRecruiterSetup(currentUser(req).id, {
+      username: body.username,
+      contactPersonName: body.contactPersonName ?? null,
+      contactPhone: body.contactPhone ?? null,
+      description: body.description ?? null,
+    });
+    res.json({ ok: true });
   }),
 );
 

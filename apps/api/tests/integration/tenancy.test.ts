@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDatabase, disconnectTestDatabase, hasTestDb, resetDatabase, testDbSkipReason } from '../helpers/db';
-import { createInstituteFixture, createRecruiterFixture, createStudentFixture, uniqueRoll } from '../helpers/fixtures';
-import { createTestClient, uniqueEmail } from '../helpers/client';
+import { createInstituteFixture, createRecruiterFixture, createStudentFixture } from '../helpers/fixtures';
+import { createTestClient } from '../helpers/client';
 import { clearOutbox, getOutbox } from '../../src/email/mailer';
 import { emptyCriteria } from '@placenet/shared';
 
@@ -117,62 +117,21 @@ describeDb('institute isolation and ownership', () => {
     expect(attempt.status).toBe(404);
   });
 
-  it('does not expose institute student codes through public endpoints', async () => {
+  it('exposes only the public identity of an institute', async () => {
     const institute = await createInstituteFixture();
 
     const list = await createTestClient().get('/api/institutes');
     expect(list.status).toBe(200);
     const entry = (list.body.items as Record<string, unknown>[]).find((item) => item.id === institute.instituteId);
     expect(entry).toBeTruthy();
-    expect(Object.keys(entry ?? {})).toEqual(['id', 'name', 'aisheCode', 'state', 'district']);
-    expect(JSON.stringify(list.body)).not.toContain(institute.studentCode);
+    expect(Object.keys(entry ?? {}).sort()).toEqual(
+      ['aisheCode', 'district', 'id', 'name', 'scoreScale', 'scoreType', 'state'].sort(),
+    );
 
     const settings = await institute.client.get('/api/institute/settings');
     expect(settings.status).toBe(200);
-    expect(JSON.stringify(settings.body)).not.toContain(institute.studentCode);
-    expect(settings.body.studentCodeUpdatedAt).toBeTruthy();
-  });
-
-  it('rotates the student code without affecting existing students', async () => {
-    const institute = await createInstituteFixture();
-    const existing = await createStudentFixture(institute, 'Asha Verma');
-
-    const rotated = await institute.client.post('/api/institute/settings/student-code');
-    expect(rotated.status).toBe(200);
-    const newCode = rotated.body.code as string;
-    expect(newCode).toMatch(/^[A-Z0-9]{32}$/);
-    expect(newCode).not.toBe(institute.studentCode);
-
-    // The old code no longer accepts anyone.
-    const withOldCode = await createTestClient().post('/api/auth/onboarding', {
-      fullName: 'Rohit Sharma',
-      rollNumber: uniqueRoll(),
-      email: uniqueEmail('student'),
-      password: 'StudentPass2026',
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
-      instituteId: institute.instituteId,
-      studentCode: institute.studentCode,
-    });
-    expect(withOldCode.status).toBe(400);
-
-    // The new code works.
-    const withNewCode = await createTestClient().post('/api/auth/onboarding', {
-      fullName: 'Rohit Sharma',
-      rollNumber: uniqueRoll(),
-      email: uniqueEmail('student'),
-      password: 'StudentPass2026',
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
-      instituteId: institute.instituteId,
-      studentCode: newCode,
-    });
-    expect(withNewCode.status).toBe(202);
-
-    // The student who registered earlier still belongs to the institute.
-    const me = await existing.client.get('/api/auth/me');
-    expect(me.status).toBe(200);
-    expect(me.body.user.institute.id).toBe(institute.instituteId);
+    expect(settings.body.scoreType).toBe('PERCENTAGE');
+    expect(settings.body).not.toHaveProperty('passwordHash');
   });
 
   it('stores the notification preference per account and applies it to optional email', async () => {

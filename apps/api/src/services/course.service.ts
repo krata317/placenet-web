@@ -1,6 +1,6 @@
 import { courseRepository, type CourseRow } from '../repositories/course.repository';
 import { conflict, notFound } from '../lib/errors';
-import { isConstraintError } from '../db/neo4j';
+import { isConstraintError } from '../db/pool';
 import { normalizeCourseKey } from '../lib/ids';
 
 export const courseService = {

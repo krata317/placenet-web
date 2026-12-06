@@ -14,7 +14,6 @@ export interface EvaluationProfile {
   fullName: string;
   email: string;
   gender: Gender | null;
-  activeBacklogs: number | null;
   education: EducationRecord[];
   experiences: ExperienceRecord[];
   skills: { id: string; name: string }[];
@@ -75,7 +74,10 @@ export function evaluateCandidate(
   const checks: EligibilityCheck[] = [];
   const class10 = findEducation(student.education, 'CLASS_10');
   const class12 = findEducation(student.education, 'CLASS_12');
-  const undergrad = findEducation(student.education, 'UNDERGRAD');
+  // The ongoing course is the student's main course: it carries the score,
+  // graduation year and backlog count every eligibility rule reads.
+  const ongoing = findEducation(student.education, 'ONGOING');
+  const minor = findEducation(student.education, 'MINOR');
   const experienceMonths = totalExperienceMonths(student.experiences);
 
   if (criteria.minClass10Percentage === null) {
@@ -108,49 +110,49 @@ export function evaluateCandidate(
     }
   }
 
-  const undergradRequiredType = criteria.undergradScoreType;
-  const undergradRequiredValue = criteria.minUndergradScore;
+  const requiredType = criteria.courseScoreType;
+  const requiredValue = criteria.minCourseScore;
 
-  if (undergradRequiredType === null || undergradRequiredValue === null) {
-    checks.push(skipped('undergradScore', 'Undergraduate score'));
+  if (requiredType === null || requiredValue === null) {
+    checks.push(skipped('courseScore', 'Course score'));
   } else {
-    const requirement = `At least ${formatScore(undergradRequiredType, undergradRequiredValue, criteria.undergradScoreScale)}`;
-    if (!undergrad || undergrad.scoreValue === null) {
-      checks.push(missing('undergradScore', 'Undergraduate score', requirement, 'Not provided', 'Add your undergraduate score to your profile to be considered.'));
-    } else if (undergrad.scoreType !== undergradRequiredType) {
+    const requirement = `At least ${formatScore(requiredType, requiredValue, criteria.courseScoreScale)}`;
+    if (!ongoing || ongoing.scoreValue === null) {
+      checks.push(missing('courseScore', 'Course score', requirement, 'Not provided', 'Add your course score to your profile to be considered.'));
+    } else if (ongoing.scoreType !== requiredType) {
       checks.push(
         missing(
-          'undergradScore',
-          'Undergraduate score',
+          'courseScore',
+          'Course score',
           requirement,
-          formatScore(undergrad.scoreType, undergrad.scoreValue, undergrad.scoreScale),
-          `The recruiter asks for a ${undergradRequiredType === 'CGPA' ? 'CGPA' : 'percentage'} but your profile records a ${
-            undergrad.scoreType === 'CGPA' ? 'CGPA' : 'percentage'
+          formatScore(ongoing.scoreType, ongoing.scoreValue, ongoing.scoreScale),
+          `The recruiter asks for a ${requiredType === 'CGPA' ? 'CGPA' : 'percentage'} but your profile records a ${
+            ongoing.scoreType === 'CGPA' ? 'CGPA' : 'percentage'
           }. The portal does not convert between score types, so this cannot be verified.`,
         ),
       );
-    } else if (undergradRequiredType === 'CGPA' && undergrad.scoreScale !== criteria.undergradScoreScale) {
+    } else if (requiredType === 'CGPA' && ongoing.scoreScale !== criteria.courseScoreScale) {
       checks.push(
         missing(
-          'undergradScore',
-          'Undergraduate score',
+          'courseScore',
+          'Course score',
           requirement,
-          formatScore(undergrad.scoreType, undergrad.scoreValue, undergrad.scoreScale),
-          `Your CGPA is recorded on a ${undergrad.scoreScale ?? 'unknown'}-point scale and the recruiter asks for a ${
-            criteria.undergradScoreScale ?? 'unknown'
+          formatScore(ongoing.scoreType, ongoing.scoreValue, ongoing.scoreScale),
+          `Your CGPA is recorded on a ${ongoing.scoreScale ?? 'unknown'}-point scale and the recruiter asks for a ${
+            criteria.courseScoreScale ?? 'unknown'
           }-point scale. CGPA scales are not converted automatically.`,
         ),
       );
-    } else if (undergrad.scoreValue >= undergradRequiredValue) {
-      checks.push(pass('undergradScore', 'Undergraduate score', requirement, formatScore(undergrad.scoreType, undergrad.scoreValue, undergrad.scoreScale)));
+    } else if (ongoing.scoreValue >= requiredValue) {
+      checks.push(pass('courseScore', 'Course score', requirement, formatScore(ongoing.scoreType, ongoing.scoreValue, ongoing.scoreScale)));
     } else {
       checks.push(
         fail(
-          'undergradScore',
-          'Undergraduate score',
+          'courseScore',
+          'Course score',
           requirement,
-          formatScore(undergrad.scoreType, undergrad.scoreValue, undergrad.scoreScale),
-          `Undergraduate score is below the required ${formatScore(undergradRequiredType, undergradRequiredValue, criteria.undergradScoreScale)}.`,
+          formatScore(ongoing.scoreType, ongoing.scoreValue, ongoing.scoreScale),
+          `Course score is below the required ${formatScore(requiredType, requiredValue, criteria.courseScoreScale)}.`,
         ),
       );
     }
@@ -160,13 +162,13 @@ export function evaluateCandidate(
     checks.push(skipped('course', 'Course'));
   } else {
     const requirement = `One of: ${criteria.allowedCourseIds.map((id) => courseNames.get(id) ?? id).join(', ')}`;
-    if (!undergrad || !undergrad.courseId) {
+    if (!ongoing || !ongoing.courseId) {
       checks.push(
         missing('course', 'Course', requirement, 'Not provided', 'Add your course to your profile to be considered.'),
       );
     } else {
-      const observed = undergrad.courseName ?? courseNames.get(undergrad.courseId) ?? 'Unknown course';
-      if (criteria.allowedCourseIds.includes(undergrad.courseId)) {
+      const observed = ongoing.courseName ?? courseNames.get(ongoing.courseId) ?? 'Unknown course';
+      if (criteria.allowedCourseIds.includes(ongoing.courseId)) {
         checks.push(pass('course', 'Course', requirement, observed));
       } else {
         checks.push(fail('course', 'Course', requirement, observed, `Your course (${observed}) is not in the list of eligible courses.`));
@@ -193,15 +195,15 @@ export function evaluateCandidate(
     checks.push(skipped('graduationYear', 'Graduation year'));
   } else {
     const requirement = `One of: ${criteria.graduationYears.join(', ')}`;
-    if (!undergrad || undergrad.passingYear === null) {
+    if (!ongoing || ongoing.passingYear === null) {
       checks.push(
         missing('graduationYear', 'Graduation year', requirement, 'Not provided', 'Add your expected graduation year to your profile to be considered.'),
       );
-    } else if (criteria.graduationYears.includes(undergrad.passingYear)) {
-      checks.push(pass('graduationYear', 'Graduation year', requirement, String(undergrad.passingYear)));
+    } else if (criteria.graduationYears.includes(ongoing.passingYear)) {
+      checks.push(pass('graduationYear', 'Graduation year', requirement, String(ongoing.passingYear)));
     } else {
       checks.push(
-        fail('graduationYear', 'Graduation year', requirement, String(undergrad.passingYear), `Your graduation year (${undergrad.passingYear}) is not eligible for this role.`),
+        fail('graduationYear', 'Graduation year', requirement, String(ongoing.passingYear), `Your graduation year (${ongoing.passingYear}) is not eligible for this role.`),
       );
     }
   }
@@ -210,20 +212,20 @@ export function evaluateCandidate(
     checks.push(skipped('backlogs', 'Active backlogs'));
   } else {
     const requirement = `At most ${criteria.maxActiveBacklogs}`;
-    if (student.activeBacklogs === null) {
+    if (!ongoing || ongoing.activeBacklogs === null) {
       checks.push(
         missing('backlogs', 'Active backlogs', requirement, 'Not provided', 'Record your active backlog count (enter 0 if you have none) to be considered.'),
       );
-    } else if (student.activeBacklogs <= criteria.maxActiveBacklogs) {
-      checks.push(pass('backlogs', 'Active backlogs', requirement, String(student.activeBacklogs)));
+    } else if (ongoing.activeBacklogs <= criteria.maxActiveBacklogs) {
+      checks.push(pass('backlogs', 'Active backlogs', requirement, String(ongoing.activeBacklogs)));
     } else {
       checks.push(
         fail(
           'backlogs',
           'Active backlogs',
           requirement,
-          String(student.activeBacklogs),
-          `You have ${student.activeBacklogs} active backlog(s); the role allows at most ${criteria.maxActiveBacklogs}.`,
+          String(ongoing.activeBacklogs),
+          `You have ${ongoing.activeBacklogs} active backlog(s); the role allows at most ${criteria.maxActiveBacklogs}.`,
         ),
       );
     }
@@ -291,19 +293,19 @@ export function evaluateCandidate(
     matchedSkills,
     missingSkills,
     reasons,
-    undergrad: undergrad
+    ongoing: ongoing
       ? {
-          courseName: undergrad.courseName ?? (undergrad.courseId ? courseNames.get(undergrad.courseId) ?? null : null),
-          institution: undergrad.institution,
-          passingYear: undergrad.passingYear,
-          scoreType: undergrad.scoreType,
-          scoreValue: undergrad.scoreValue,
-          scoreScale: undergrad.scoreScale,
+          courseName: ongoing.courseName ?? (ongoing.courseId ? courseNames.get(ongoing.courseId) ?? null : null),
+          passingYear: ongoing.passingYear,
+          scoreType: ongoing.scoreType,
+          scoreValue: ongoing.scoreValue,
+          scoreScale: ongoing.scoreScale,
+          activeBacklogs: ongoing.activeBacklogs,
         }
       : null,
+    minorCourseName: minor?.courseName ?? null,
     class10Percentage: class10?.scoreValue ?? null,
     class12Percentage: class12?.scoreValue ?? null,
-    activeBacklogs: student.activeBacklogs,
     experienceMonths,
     skills: student.skills.map((skill) => skill.name),
     shortlistStatus: null,

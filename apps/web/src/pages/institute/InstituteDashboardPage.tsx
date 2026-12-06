@@ -44,7 +44,7 @@ export const InstituteDashboardPage = () => {
     },
     {
       title: 'Invite your students',
-      body: 'Share your institute code so students can create their profiles.',
+      body: 'Students pick your institute from the list and ask to join. Approve them here.',
       done: data.students > 0,
       to: '/institute/settings',
       cta: 'Open settings',
@@ -100,7 +100,7 @@ export const InstituteDashboardPage = () => {
         <Card>
           <CardHeader>
             <CardTitle>Set up your workspace</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Four things to get the season moving.</p>
+            <p className="text-[13px] text-muted-foreground">Five steps to get the season moving.</p>
           </CardHeader>
           <CardContent className="space-y-2">
             {setupSteps.map((step, index) => (

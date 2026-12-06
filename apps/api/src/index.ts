@@ -1,11 +1,12 @@
 import { createApp } from './app';
 import { env } from './config/env';
-import { closeDriver, verifyConnectivity } from './db/neo4j';
+import { closePool, verifyConnectivity } from './db/pool';
 import { sessionRepository } from './repositories/session.repository';
 import { registrationRepository } from './repositories/registration.repository';
 import { onboardingRepository } from './repositories/onboarding.repository';
 import { onboardingService } from './services/onboarding.service';
 import { accountDeletionService } from './services/accountDeletion.service';
+import { ensurePlacenetAdmin } from './services/bootstrap.service';
 import { pruneRateLimits } from './middleware/rateLimitStore';
 import { logEmailConfiguration } from './email/mailer';
 import { logger } from './lib/logger';
@@ -27,16 +28,20 @@ async function main(): Promise<void> {
   });
 
   // The database probe runs *after* the port is open and is not awaited. A slow
-  // or unreachable AuraDB instance must never delay startup or block systemd:
-  // liveness stays green, readiness reports 503, and the API recovers by itself
-  // when the database comes back (AuraDB Free pauses after inactivity).
+  // or unreachable database must never delay startup or block systemd: liveness
+  // stays green, readiness reports 503, and the API recovers by itself when the
+  // database comes back.
   void verifyConnectivity()
-    .then(() => logger.info(`Connected to Neo4j at ${env.NEO4J_URI} (database: ${env.NEO4J_DATABASE})`))
+    .then(async () => {
+      const target = new URL(env.DATABASE_URL);
+      logger.info(`Connected to PostgreSQL at ${target.host} (database: ${target.pathname.replace(/^\//, '')})`);
+      await ensurePlacenetAdmin();
+    })
     .catch((error: unknown) =>
       logger.error(
-        'Neo4j is unreachable. The API is running but /api/health/ready will report 503 until the database is available.',
+        'PostgreSQL is unreachable. The API is running but /api/health/ready will report 503 until the database is available.',
         {
-          uri: env.NEO4J_URI,
+          host: (() => { try { return new URL(env.DATABASE_URL).host; } catch { return 'unknown'; } })(),
           reason: error instanceof Error ? error.message : String(error),
         },
       ),
@@ -91,7 +96,7 @@ async function main(): Promise<void> {
     logger.info(`Received ${signal}, shutting down`);
     clearInterval(pruneTimer);
     server.close(() => {
-      closeDriver()
+      closePool()
         .catch(() => undefined)
         .finally(() => process.exit(0));
     });

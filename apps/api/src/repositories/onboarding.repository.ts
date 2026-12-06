@@ -1,12 +1,12 @@
-import { readOne, readQuery, withTransaction, writeQuery } from '../db/neo4j';
-import { isConstraintError } from '../db/neo4j';
+import { db, withTransaction } from '../db/pool';
+import { iso } from '../lib/rows';
 import { newId, nowIso } from '../lib/ids';
 import type { OnboardingRequestSummary, OnboardingStatus } from '@placenet/shared';
 
 /**
  * A student does not get an account on sign-up. They file one request per
  * institute, and an administrator approves or rejects it. Until then nothing
- * exists except this node — no Student, no session, no email uniqueness.
+ * exists except this row — no account, no session, no email uniqueness.
  */
 export interface OnboardingRequestRow {
   id: string;
@@ -16,22 +16,49 @@ export interface OnboardingRequestRow {
   emailKey: string;
   rollNumber: string;
   rollNumberKey: string;
-  passwordHash: string;
-  gender: string | null;
-  resumeUrl: string | null;
+  passwordHash: string | null;
   status: OnboardingStatus;
   createdAt: string;
   expiresAt: string;
   decidedAt: string | null;
 }
 
-const PROJECTION = `r { .id, .instituteId, .fullName, .email, .emailKey, .rollNumber, .rollNumberKey,
-  .passwordHash, .gender, .resumeUrl, .status, .createdAt, .expiresAt, .decidedAt } AS request`;
+interface OnboardingQueryRow {
+  id: string;
+  institute_id: string;
+  full_name: string;
+  email: string;
+  email_key: string;
+  roll_number: string;
+  roll_number_key: string;
+  password_hash: string | null;
+  status: OnboardingStatus;
+  created_at: Date;
+  expires_at: Date;
+  decided_at: Date | null;
+}
 
-const SUMMARY = `r { .id, .fullName, .email, .rollNumber, .gender, .resumeUrl, .status, .createdAt, .expiresAt, .decidedAt } AS request`;
+const PROJECTION = `id, institute_id, full_name, email, email_key, roll_number, roll_number_key,
+  password_hash, status, created_at, expires_at, decided_at`;
+
+const toRow = (row: OnboardingQueryRow): OnboardingRequestRow => ({
+  id: row.id,
+  instituteId: row.institute_id,
+  fullName: row.full_name,
+  email: row.email,
+  emailKey: row.email_key,
+  rollNumber: row.roll_number,
+  rollNumberKey: row.roll_number_key,
+  passwordHash: row.password_hash ?? null,
+  status: row.status,
+  createdAt: iso(row.created_at) as string,
+  expiresAt: iso(row.expires_at) as string,
+  decidedAt: iso(row.decided_at),
+});
+
 export const onboardingRepository = {
   /**
-   * Creates one open request. `pendingKey` is unique, so two simultaneous
+   * Creates one open request. `pending_key` is unique, so two simultaneous
    * submissions from the same address cannot both succeed.
    */
   async createPending(input: {
@@ -42,61 +69,64 @@ export const onboardingRepository = {
     rollNumber: string;
     rollNumberKey: string;
     passwordHash: string;
-    gender: string;
-    resumeUrl: string;
     expiresAt: string;
   }): Promise<{ id: string; expiresAt: string } | null> {
     const id = newId('onb');
     const now = nowIso();
-    try {
-      const rows = await writeQuery<{ id: string; expiresAt: string }>(
-        `MATCH (i:Institute {id: $instituteId, active: true})
-         CREATE (r:OnboardingRequest {
-           id: $id, instituteId: $instituteId, fullName: $fullName, email: $email, emailKey: $emailKey,
-           rollNumber: $rollNumber, rollNumberKey: $rollNumberKey, passwordHash: $passwordHash,
-           gender: $gender, resumeUrl: $resumeUrl,
-           status: 'PENDING', pendingKey: $pendingKey, createdAt: $now, updatedAt: $now, expiresAt: $expiresAt
-         })
-         CREATE (r)-[:ADDRESSED_TO]->(i)
-         RETURN r.id AS id, r.expiresAt AS expiresAt`,
-        {
-          id,
-          instituteId: input.instituteId,
-          fullName: input.fullName,
-          email: input.email,
-          emailKey: input.emailKey,
-          rollNumber: input.rollNumber,
-          rollNumberKey: input.rollNumberKey,
-          passwordHash: input.passwordHash,
-          gender: input.gender,
-          resumeUrl: input.resumeUrl,
-          pendingKey: `${input.instituteId}:${input.emailKey}`,
-          now,
-          expiresAt: input.expiresAt,
-        },
-      );
-      return rows[0] ?? null;
-    } catch (error) {
-      // A second open request for the same address hit the unique key.
-      if (isConstraintError(error)) return null;
-      throw error;
-    }
+    const row = await db.queryOne<{ id: string; expires_at: Date }>(
+      `INSERT INTO onboarding_requests (id, institute_id, full_name, email, email_key, roll_number,
+                                        roll_number_key, password_hash, status, pending_key,
+                                        created_at, updated_at, expires_at)
+       SELECT $1, i.id, $3, $4, $5, $6, $7, $8, 'PENDING', $9, $10, $10, $11
+         FROM institutes i
+        WHERE i.id = $2 AND i.active = true AND i.deleted_at IS NULL AND i.deletion_scheduled_at IS NULL
+       ON CONFLICT DO NOTHING
+       RETURNING id, expires_at`,
+      [
+        id,
+        input.instituteId,
+        input.fullName,
+        input.email,
+        input.emailKey,
+        input.rollNumber,
+        input.rollNumberKey,
+        input.passwordHash,
+        `${input.instituteId}:${input.emailKey}`,
+        now,
+        input.expiresAt,
+      ],
+    );
+    return row ? { id: row.id, expiresAt: iso(row.expires_at) as string } : null;
   },
 
   async listForInstitute(instituteId: string, q = ''): Promise<OnboardingRequestSummary[]> {
-    return readQuery<{ request: Omit<OnboardingRequestSummary, 'decidedByName'>; decidedByName: string | null }>(
-      `MATCH (r:OnboardingRequest {instituteId: $instituteId})
-       WHERE r.status IN ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED']
-         AND ($q = '' OR toLower(r.fullName) CONTAINS $q OR toLower(r.email) CONTAINS $q
-              OR toLower(r.rollNumber) CONTAINS $q)
-       OPTIONAL MATCH (admin:InstituteAdmin {id: r.decidedBy})
-       RETURN ${SUMMARY}, admin.fullName AS decidedByName
-       ORDER BY CASE r.status WHEN 'PENDING' THEN 0 ELSE 1 END, r.createdAt DESC
-       LIMIT 200`,
-      { instituteId, q },
-    ).then((rows) =>
-      rows.map((row) => ({ ...row.request, decidedByName: row.decidedByName ?? null }) as OnboardingRequestSummary),
+    const rows = await db.query<
+      OnboardingQueryRow & { decided_by_name: string | null }
+    >(
+      `SELECT r.id, r.institute_id, r.full_name, r.email, r.email_key, r.roll_number, r.roll_number_key,
+              NULL::text AS password_hash, r.status, r.created_at, r.expires_at, r.decided_at,
+              ia.full_name AS decided_by_name
+         FROM onboarding_requests r
+         LEFT JOIN institute_admins ia ON ia.account_id = r.decided_by
+        WHERE r.institute_id = $1
+          AND ($2 = '' OR lower(r.full_name) LIKE '%' || lower($2) || '%'
+               OR lower(r.email) LIKE '%' || lower($2) || '%'
+               OR lower(r.roll_number) LIKE '%' || lower($2) || '%')
+        ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC
+        LIMIT 200`,
+      [instituteId, q],
     );
+    return rows.map((row) => ({
+      id: row.id,
+      fullName: row.full_name,
+      email: row.email,
+      rollNumber: row.roll_number,
+      status: row.status,
+      createdAt: iso(row.created_at) as string,
+      expiresAt: iso(row.expires_at) as string,
+      decidedAt: iso(row.decided_at),
+      decidedByName: row.decided_by_name ?? null,
+    }));
   },
 
   /**
@@ -110,27 +140,46 @@ export const onboardingRepository = {
   }): Promise<{ request: OnboardingRequestRow; studentId: string } | null> {
     const now = nowIso();
     const studentId = newId('stu');
+
     return withTransaction(async (tx) => {
-      const result = await tx.run(
-        `MATCH (r:OnboardingRequest {id: $requestId, instituteId: $instituteId, status: 'PENDING'})
-         MATCH (i:Institute {id: $instituteId, active: true})
-         CREATE (s:Student {
-           id: $studentId, fullName: r.fullName, rollNumber: r.rollNumber, rollNumberKey: r.rollNumberKey,
-           email: r.email, passwordHash: r.passwordHash, gender: r.gender, resumeUrl: r.resumeUrl,
-           instituteId: $instituteId, emailNotifications: true, createdAt: $now, updatedAt: $now
-         })
-         CREATE (s)-[:BELONGS_TO]->(i)
-         SET r.status = 'APPROVED', r.decidedAt = $now, r.decidedBy = $adminId, r.updatedAt = $now
-         REMOVE r.pendingKey, r.passwordHash
-         RETURN ${PROJECTION}, s.id AS studentId`,
-        { requestId: input.requestId, instituteId: input.instituteId, adminId: input.adminId, studentId, now },
+      const pending = await tx.queryOne<OnboardingQueryRow>(
+        `SELECT ${PROJECTION}
+           FROM onboarding_requests
+          WHERE id = $1 AND institute_id = $2 AND status = 'PENDING'
+          FOR UPDATE`,
+        [input.requestId, input.instituteId],
       );
-      const record = result.records[0];
-      if (!record) return null;
-      return {
-        request: record.get('request') as OnboardingRequestRow,
-        studentId: record.get('studentId') as string,
-      };
+      if (!pending || !pending.password_hash) return null;
+
+      const institute = await tx.queryOne<{ id: string }>(
+        'SELECT id FROM institutes WHERE id = $1 AND active = true AND deleted_at IS NULL AND deletion_scheduled_at IS NULL',
+        [input.instituteId],
+      );
+      if (!institute) return null;
+
+      await tx.execute(
+        `INSERT INTO accounts (id, role, email, username, password_hash, email_notifications,
+                               onboarding_completed_at, created_at, updated_at)
+         VALUES ($1, 'STUDENT', $2, NULL, $3, true, NULL, $4, $4)`,
+        [studentId, pending.email, pending.password_hash, now],
+      );
+      await tx.execute(
+        `INSERT INTO students (id, account_id, institute_id, full_name, roll_number, roll_number_key,
+                               created_at, updated_at)
+         VALUES ($1, $1, $2, $3, $4, $5, $6, $6)`,
+        [studentId, input.instituteId, pending.full_name, pending.roll_number, pending.roll_number_key, now],
+      );
+
+      const decided = await tx.queryOne<OnboardingQueryRow>(
+        `UPDATE onboarding_requests
+            SET status = 'APPROVED', decided_at = $2, decided_by = $3, updated_at = $2,
+                pending_key = NULL, password_hash = NULL
+          WHERE id = $1
+          RETURNING ${PROJECTION}`,
+        [input.requestId, now, input.adminId],
+      );
+
+      return decided ? { request: toRow(decided), studentId } : null;
     });
   },
 
@@ -144,56 +193,45 @@ export const onboardingRepository = {
   }): Promise<OnboardingRequestRow | null> {
     const now = nowIso();
     return withTransaction(async (tx) => {
-      const result = await tx.run(
-        `MATCH (r:OnboardingRequest {id: $requestId, instituteId: $instituteId, status: 'PENDING'})
-         SET r.status = 'REJECTED', r.decidedAt = $now, r.decidedBy = $adminId,
-             r.decisionNote = $note, r.updatedAt = $now
-         REMOVE r.pendingKey, r.passwordHash
-         RETURN ${PROJECTION}`,
-        {
-          requestId: input.requestId,
-          instituteId: input.instituteId,
-          adminId: input.adminId,
-          note: input.note,
-          now,
-        },
+      const decided = await tx.queryOne<OnboardingQueryRow>(
+        `UPDATE onboarding_requests
+            SET status = 'REJECTED', decided_at = $2, decided_by = $3, decision_note = $4,
+                updated_at = $2, pending_key = NULL, password_hash = NULL
+          WHERE id = $1 AND institute_id = $5 AND status = 'PENDING'
+          RETURNING ${PROJECTION}`,
+        [input.requestId, now, input.adminId, input.note, input.instituteId],
       );
-      const request = (result.records[0]?.get('request') as OnboardingRequestRow | undefined) ?? null;
+      if (!decided) return null;
 
-      if (request && input.block) {
-        await tx.run(
-          `MERGE (b:EmailBan {instituteId: $instituteId, emailKey: $emailKey})
-             ON CREATE SET b.id = $banId, b.email = $email, b.createdAt = $now
-             SET b.reason = $reason, b.updatedAt = $now`,
-          {
-            instituteId: input.instituteId,
-            emailKey: request.emailKey,
-            email: request.email,
-            reason: input.note,
-            banId: newId('ban'),
-            now,
-          },
+      if (input.block) {
+        await tx.execute(
+          `INSERT INTO email_bans (id, institute_id, email, email_key, reason, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $6)
+           ON CONFLICT (institute_id, email_key)
+           DO UPDATE SET email = EXCLUDED.email, reason = EXCLUDED.reason, updated_at = EXCLUDED.updated_at`,
+          [newId('ban'), input.instituteId, decided.email, decided.email_key, input.note, now],
         );
       }
 
-      return request;
+      return toRow(decided);
     });
   },
 
   async countPending(instituteId: string): Promise<number> {
-    const row = await readOne<{ total: number }>(
-      "MATCH (r:OnboardingRequest {instituteId: $instituteId, status: 'PENDING'}) RETURN count(r) AS total",
-      { instituteId },
+    const row = await db.queryOne<{ total: number }>(
+      "SELECT count(*)::int AS total FROM onboarding_requests WHERE institute_id = $1 AND status = 'PENDING'",
+      [instituteId],
     );
     return row?.total ?? 0;
   },
 
   async findPending(instituteId: string, id: string): Promise<OnboardingRequestRow | null> {
-    const row = await readOne<{ request: OnboardingRequestRow }>(
-      `MATCH (r:OnboardingRequest {id: $id, instituteId: $instituteId, status: 'PENDING'}) RETURN ${PROJECTION}`,
-      { id, instituteId },
+    const row = await db.queryOne<OnboardingQueryRow>(
+      `SELECT ${PROJECTION} FROM onboarding_requests
+        WHERE id = $1 AND institute_id = $2 AND status = 'PENDING'`,
+      [id, instituteId],
     );
-    return row?.request ?? null;
+    return row ? toRow(row) : null;
   },
 
   /** Corrects the number on a request that has not been decided yet. */
@@ -203,46 +241,45 @@ export const onboardingRepository = {
     rollNumber: string,
     rollNumberKey: string,
   ): Promise<boolean> {
-    const rows = await writeQuery<{ id: string }>(
-      `MATCH (r:OnboardingRequest {id: $id, instituteId: $instituteId, status: 'PENDING'})
-       SET r.rollNumber = $rollNumber, r.rollNumberKey = $rollNumberKey, r.updatedAt = $now
-       RETURN r.id AS id`,
-      { id, instituteId, rollNumber, rollNumberKey, now: nowIso() },
+    const changed = await db.execute(
+      `UPDATE onboarding_requests
+          SET roll_number = $3, roll_number_key = $4, updated_at = $5
+        WHERE id = $1 AND institute_id = $2 AND status = 'PENDING'`,
+      [id, instituteId, rollNumber, rollNumberKey, nowIso()],
     );
-    return rows.length > 0;
+    return changed > 0;
   },
 
   /** Removes decided requests once their retention window has passed. */
   async deleteDecidedBefore(cutoff: string): Promise<number> {
-    const rows = await writeQuery<{ removed: number }>(
-      `MATCH (r:OnboardingRequest)
-       WHERE r.status IN ['APPROVED', 'REJECTED', 'EXPIRED'] AND r.decidedAt <= $cutoff
-       DETACH DELETE r
-       RETURN count(*) AS removed`,
-      { cutoff },
+    return db.execute(
+      `DELETE FROM onboarding_requests
+        WHERE status IN ('APPROVED', 'REJECTED', 'EXPIRED') AND decided_at <= $1`,
+      [cutoff],
     );
-    return Number(rows[0]?.removed ?? 0);
   },
 
   /** Marks every request older than its deadline as expired. Never bans. */
   async expireDue(now: string): Promise<OnboardingRequestRow[]> {
-    const rows = await writeQuery<{ request: OnboardingRequestRow }>(
-      `MATCH (r:OnboardingRequest {status: 'PENDING'})
-       WHERE r.expiresAt <= $now
-       SET r.status = 'EXPIRED', r.decidedAt = $now, r.updatedAt = $now
-       REMOVE r.pendingKey
-       RETURN ${PROJECTION}`,
-      { now },
+    const rows = await db.query<OnboardingQueryRow>(
+      `UPDATE onboarding_requests
+          SET status = 'EXPIRED', decided_at = $1, updated_at = $1, pending_key = NULL
+        WHERE status = 'PENDING' AND expires_at <= $1
+        RETURNING ${PROJECTION}`,
+      [now],
     );
-    return rows.map((row) => row.request);
+    return rows.map(toRow);
   },
 
   async pendingExists(instituteId: string, emailKey: string): Promise<boolean> {
-    const row = await readOne<{ total: number }>(
-      "MATCH (r:OnboardingRequest {instituteId: $instituteId, emailKey: $emailKey, status: 'PENDING'}) RETURN count(r) AS total",
-      { instituteId, emailKey },
+    const row = await db.queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM onboarding_requests
+          WHERE institute_id = $1 AND email_key = $2 AND status = 'PENDING'
+       ) AS exists`,
+      [instituteId, emailKey],
     );
-    return (row?.total ?? 0) > 0;
+    return row?.exists ?? false;
   },
 
   /**
@@ -250,12 +287,15 @@ export const onboardingRepository = {
    * deletion (they may come back) and open requests.
    */
   async rollNumberTaken(instituteId: string, rollNumberKey: string): Promise<boolean> {
-    const row = await readOne<{ total: number }>(
-      `RETURN COUNT { MATCH (:Student {instituteId: $instituteId, rollNumberKey: $rollNumberKey}) }
-            + COUNT { MATCH (:PendingDeletion {instituteId: $instituteId, rollNumberKey: $rollNumberKey, deletionKind: 'STUDENT'}) }
-            + COUNT { MATCH (:OnboardingRequest {instituteId: $instituteId, rollNumberKey: $rollNumberKey, status: 'PENDING'}) } AS total`,
-      { instituteId, rollNumberKey },
+    const row = await db.queryOne<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM students WHERE institute_id = $1 AND roll_number_key = $2 AND deleted_at IS NULL
+         UNION ALL
+         SELECT 1 FROM onboarding_requests
+          WHERE institute_id = $1 AND roll_number_key = $2 AND status = 'PENDING'
+       ) AS exists`,
+      [instituteId, rollNumberKey],
     );
-    return (row?.total ?? 0) > 0;
+    return row?.exists ?? false;
   },
 };

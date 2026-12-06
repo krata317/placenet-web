@@ -3,7 +3,7 @@ import { connectTestDatabase, disconnectTestDatabase, hasTestDb, resetDatabase, 
 import { createTestClient, STUDENT_PASSWORD, uniqueEmail } from '../helpers/client';
 import { approveOnboarding, createInstituteFixture, submitOnboarding, uniqueRoll } from '../helpers/fixtures';
 import { onboardingService } from '../../src/services/onboarding.service';
-import { writeQuery } from '../../src/db/neo4j';
+import { db } from '../../src/db/pool';
 
 const describeDb = hasTestDb ? describe : describe.skip;
 
@@ -75,10 +75,7 @@ describeDb('student onboarding requests', () => {
       rollNumber: first.rollNumber,
       email: uniqueEmail('student'),
       password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
-      studentCode: institute.studentCode,
     });
 
     expect(duplicate.status).toBe(409);
@@ -99,10 +96,7 @@ describeDb('student onboarding requests', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
-      studentCode: institute.studentCode,
     });
     expect(again.status).toBe(403);
     expect(again.body.error.message).toMatch(/cannot be used/i);
@@ -129,10 +123,7 @@ describeDb('student onboarding requests', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
-      studentCode: institute.studentCode,
     });
     expect(again.status).toBe(202);
   });
@@ -141,10 +132,10 @@ describeDb('student onboarding requests', () => {
     const institute = await createInstituteFixture();
     const submitted = await submitOnboarding(institute);
 
-    await writeQuery('MATCH (r:OnboardingRequest {id: $id}) SET r.expiresAt = $past', {
-      id: submitted.response.body.requestId,
-      past: new Date(Date.now() - 1000).toISOString(),
-    });
+    await db.execute('UPDATE onboarding_requests SET expires_at = $2 WHERE id = $1', [
+      submitted.response.body.requestId,
+      new Date(Date.now() - 1000).toISOString(),
+    ]);
 
     const closed = await onboardingService.expireDue(new Date().toISOString());
     expect(closed).toBe(1);
@@ -158,10 +149,7 @@ describeDb('student onboarding requests', () => {
       rollNumber: uniqueRoll(),
       email: submitted.email,
       password: STUDENT_PASSWORD,
-      gender: 'FEMALE',
-      resumeUrl: 'https://example.com/resume.pdf',
       instituteId: institute.instituteId,
-      studentCode: institute.studentCode,
     });
     expect(again.status).toBe(202);
   });

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bell, Briefcase, ExternalLink, GraduationCap, Pencil, RotateCcw, Trash2 } from 'lucide-react';
-import type { DeletionScheduleResult, InstituteStudentDetail } from '@placenet/shared';
+import type { DeletionScheduleResult, EducationRecord, InstituteStudentDetail } from '@placenet/shared';
 import { DELETION_GRACE_DAYS } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { DeletedNotice } from '@/components/shared/DeletedNotice';
@@ -16,11 +16,14 @@ import { Field, Input, PasswordInput } from '@/components/ui/form';
 import { TD, TH, TBody, THead, TR, Table, TableWrap } from '@/components/ui/table';
 import { formatDate, formatDateTime, scoreText, statusLabel, statusTone } from '@/lib/utils';
 
+/** The ongoing course is where the backlog count and course score live. */
+const ongoingRecord = (education: EducationRecord[]) => education.find((item) => item.level === 'ONGOING') ?? null;
+
 const levelLabel: Record<string, string> = {
   CLASS_10: 'Class 10',
   CLASS_12: 'Class 12',
-  UNDERGRAD: 'Undergraduate',
-  POSTGRAD: 'Postgraduate',
+  ONGOING: 'Course',
+  MINOR: 'Minor course',
 };
 
 export const InstituteStudentDetailPage = () => {
@@ -209,10 +212,12 @@ export const InstituteStudentDetailPage = () => {
         <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
           <p className="text-[13px] font-medium text-muted-foreground">Active backlogs</p>
           <p className="mt-3 text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums">
-            {profile.activeBacklogs === null ? '—' : profile.activeBacklogs}
+            {ongoingRecord(profile.education)?.activeBacklogs ?? '—'}
           </p>
           <p className="mt-3 text-[12px] text-muted-foreground">
-            {profile.activeBacklogs === null ? 'Not reported' : 'As reported by the student'}
+            {ongoingRecord(profile.education)?.activeBacklogs === null || ongoingRecord(profile.education)?.activeBacklogs === undefined
+              ? 'Not reported'
+              : 'As reported by the student'}
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
@@ -249,7 +254,7 @@ export const InstituteStudentDetailPage = () => {
                   <THead>
                     <TR>
                       <TH>Level</TH>
-                      <TH>Institution</TH>
+                      <TH>Board / stream</TH>
                       <TH>Course</TH>
                       <TH>Year</TH>
                       <TH>Score</TH>
@@ -259,7 +264,7 @@ export const InstituteStudentDetailPage = () => {
                     {profile.education.map((record) => (
                       <TR key={record.id}>
                         <TD className="font-medium">{levelLabel[record.level] ?? record.level}</TD>
-                        <TD>{record.institution ?? record.board ?? '—'}</TD>
+                        <TD>{record.board ?? record.stream ?? '—'}</TD>
                         <TD>{record.courseName ?? record.stream ?? '—'}</TD>
                         <TD className="tabular-nums">{record.passingYear ?? '—'}</TD>
                         <TD className="tabular-nums">{scoreText(record.scoreType, record.scoreValue, record.scoreScale)}</TD>

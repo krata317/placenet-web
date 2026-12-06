@@ -8,6 +8,7 @@ export const meQueryKey = ['auth', 'me'] as const;
 export const dashboardPathFor = (role: Role): string => {
   if (role === 'INSTITUTE_ADMIN') return '/institute';
   if (role === 'RECRUITER') return '/recruiter';
+  if (role === 'PLACENET_ADMIN') return '/admin';
   return '/student';
 };
 

@@ -1,11 +1,11 @@
-import { closeDriver, getNeo4jConfig, verifyConnectivity } from '../db/neo4j';
+import { closePool, currentDatabaseUrl, verifyConnectivity } from '../db/pool';
+import { runMigrations } from '../db/migrate';
 import { instituteRepository } from '../repositories/institute.repository';
 import { courseRepository } from '../repositories/course.repository';
 import { skillRepository } from '../repositories/skill.repository';
+import { accountRepository } from '../repositories/account.repository';
 import { findInstitution } from '../data/aishe';
-import { generateStudentCode } from '../lib/tokens';
 import { hashPassword } from '../lib/password';
-import { initializeSchema } from '../db/schema';
 
 /** A small starter catalogue so a freshly seeded demo institute is usable. */
 const STARTER_COURSES = ['B.Tech Computer Science', 'B.Tech Information Technology', 'B.Com', 'B.Sc Mathematics'];
@@ -15,21 +15,22 @@ const STARTER_SKILLS = ['JavaScript', 'Python', 'SQL', 'Data Structures', 'Commu
  * Development / recovery seeding.
  *
  * This is NOT the normal way to register an institute — the public flow
- * (AISHE code → email OTP → single-use link) is. This command exists so a
- * developer can create a known account on a fresh local database, and so an
+ * (pick your institute → verify your email → request → Placenet admin
+ * approval → first-login setup) is. This command exists so a developer can
+ * create a known, already-set-up account on a fresh local database, and so an
  * operator can recover access if an administrator is locked out.
  *
  *   SEED_AISHE_CODE=C-6560 SEED_ADMIN_EMAIL=you@example.com \
- *   SEED_ADMIN_PASSWORD='...' npm run db:seed -- --confirm=neo4j
+ *   SEED_ADMIN_PASSWORD='...' npm run db:seed -- --confirm=placenet
  */
 async function main(): Promise<number> {
-  const config = getNeo4jConfig();
+  const database = new URL(currentDatabaseUrl()).pathname.replace(/^\//, '');
   const arg = process.argv.find((value) => value.startsWith('--confirm='));
   const supplied = arg ? arg.slice('--confirm='.length) : '';
 
-  if (supplied !== config.database) {
+  if (supplied !== database) {
     console.error('Refusing to seed without an exact database confirmation.');
-    console.error(`Re-run with: npm run db:seed -- --confirm=${config.database}`);
+    console.error(`Re-run with: npm run db:seed -- --confirm=${database}`);
     return 1;
   }
 
@@ -49,7 +50,7 @@ async function main(): Promise<number> {
   }
 
   await verifyConnectivity();
-  await initializeSchema();
+  await runMigrations();
 
   const institution = findInstitution(aisheCode);
   if (!institution) {
@@ -63,7 +64,6 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  const studentCode = generateStudentCode();
   const created = await instituteRepository.createWithAdmin(
     {
       aisheCode: institution.aisheCode,
@@ -73,18 +73,19 @@ async function main(): Promise<number> {
       website: null,
       contactEmail: email,
       contactPhone: null,
-      studentCode,
     },
-    { email, username, passwordHash: await hashPassword(password), fullName },
+    { email, passwordHash: await hashPassword(password) },
   );
 
   if (!created) {
-    console.error('Could not create the institute (AISHE code, email or username already used).');
+    console.error('Could not create the institute (AISHE code or email already used).');
     return 1;
   }
 
-  // Re-key the code hash now that the institute id exists.
-  await instituteRepository.setStudentCode(created.instituteId, studentCode);
+  // A seeded administrator is ready to use: it does not go through the
+  // first-login setup, which exists for people who registered themselves.
+  await accountRepository.completeInstituteAdminSetup(created.adminId, { username, fullName });
+  await instituteRepository.setScoring(created.instituteId, 'PERCENTAGE', null);
 
   for (const name of STARTER_COURSES) {
     await courseRepository.create(name, created.instituteId);
@@ -97,7 +98,6 @@ async function main(): Promise<number> {
   console.log(`  ${institution.name}`);
   console.log(`  AISHE:    ${institution.aisheCode} (${institution.district}, ${institution.state})`);
   console.log(`  Admin:    ${username} / ${email}`);
-  console.log(`  Student code: ${studentCode}`);
   console.log(`  Catalogue: ${STARTER_COURSES.length} courses, ${STARTER_SKILLS.length} skills`);
   console.log('\nThis is a development shortcut. Real institutes register through the public flow.');
   return 0;
@@ -105,11 +105,11 @@ async function main(): Promise<number> {
 
 main()
   .then(async (code) => {
-    await closeDriver();
+    await closePool();
     process.exit(code);
   })
   .catch(async (error: unknown) => {
     console.error(`Seed failed: ${error instanceof Error ? error.message : String(error)}`);
-    await closeDriver();
+    await closePool();
     process.exit(1);
   });
