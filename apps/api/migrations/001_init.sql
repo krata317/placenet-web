@@ -11,6 +11,9 @@ CREATE TABLE accounts (
   username                text,
   password_hash           text NOT NULL,
   email_notifications     boolean NOT NULL DEFAULT true,
+  -- Opt-in email second factor. Only recruiters, institute admins and the
+  -- platform admin can turn it on.
+  two_factor_enabled      boolean NOT NULL DEFAULT false,
   -- Null until the account completes the one-time setup after approval.
   onboarding_completed_at timestamptz,
   -- Set while the account is scheduled for deletion; null otherwise.
@@ -104,6 +107,23 @@ CREATE TABLE students (
 CREATE UNIQUE INDEX students_roll_uq ON students (institute_id, roll_number_key) WHERE roll_number_key IS NOT NULL;
 CREATE INDEX students_institute_idx ON students (institute_id) WHERE deleted_at IS NULL;
 
+-- One row per student while the placement cell has them barred from shortlists.
+-- A row whose until_date has passed is ignored by every query, so an expired
+-- blacklist needs no cleanup. Lifting one deletes the row.
+CREATE TABLE student_blacklists (
+  id           text PRIMARY KEY,
+  student_id   text NOT NULL UNIQUE REFERENCES students (id) ON DELETE CASCADE,
+  institute_id text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  until_date   date NOT NULL,
+  reason       text,
+  created_by   text,
+  created_at   timestamptz NOT NULL,
+  updated_at   timestamptz NOT NULL
+);
+
+CREATE INDEX student_blacklists_until_idx ON student_blacklists (until_date);
+CREATE INDEX student_blacklists_institute_idx ON student_blacklists (institute_id);
+
 CREATE TABLE courses (
   id           text PRIMARY KEY,
   institute_id text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
@@ -145,21 +165,6 @@ CREATE TABLE educations (
 );
 
 CREATE INDEX educations_course_idx ON educations (course_id);
-
-CREATE TABLE experiences (
-  id           text PRIMARY KEY,
-  student_id   text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
-  organization text NOT NULL,
-  job_title    text NOT NULL,
-  start_date   text NOT NULL,
-  end_date     text,
-  is_current   boolean NOT NULL DEFAULT false,
-  description  text,
-  created_at   timestamptz NOT NULL,
-  updated_at   timestamptz NOT NULL
-);
-
-CREATE INDEX experiences_student_idx ON experiences (student_id);
 
 CREATE TABLE student_skills (
   student_id text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
@@ -207,20 +212,6 @@ CREATE TABLE request_skills (
 );
 
 CREATE INDEX request_skills_skill_idx ON request_skills (skill_id);
-
-CREATE TABLE review_events (
-  id          text PRIMARY KEY,
-  request_id  text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
-  action      text NOT NULL,
-  from_status text,
-  to_status   text NOT NULL,
-  note        text,
-  actor_role  text NOT NULL,
-  actor_id    text,
-  at          timestamptz NOT NULL
-);
-
-CREATE INDEX review_events_request_idx ON review_events (request_id, at DESC);
 
 -- One row per (request, student). A student is either shortlisted (DRAFT) or
 -- has been sent the announcement (DISPATCHED).
@@ -375,6 +366,7 @@ CREATE TABLE registration_requests (
 
 CREATE UNIQUE INDEX registration_requests_pending_uq ON registration_requests (pending_key) WHERE pending_key IS NOT NULL;
 CREATE INDEX registration_requests_status_idx ON registration_requests (status, created_at DESC);
+CREATE INDEX registration_requests_pending_age_idx ON registration_requests (created_at) WHERE status = 'PENDING';
 CREATE INDEX registration_requests_email_idx ON registration_requests (email_key, kind);
 
 CREATE TABLE password_resets (
@@ -389,6 +381,23 @@ CREATE TABLE password_resets (
 );
 
 CREATE INDEX password_resets_account_idx ON password_resets (account_id) WHERE used_at IS NULL;
+
+-- The second step of a two-factor sign-in. Created only after the password has
+-- been checked; the session is not established until the code is entered.
+CREATE TABLE login_challenges (
+  id           text PRIMARY KEY,
+  account_id   text NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  otp_hash     text NOT NULL,
+  attempts     integer NOT NULL DEFAULT 0,
+  resends      integer NOT NULL DEFAULT 0,
+  last_sent_at timestamptz NOT NULL,
+  expires_at   timestamptz NOT NULL,
+  consumed_at  timestamptz,
+  created_at   timestamptz NOT NULL
+);
+
+CREATE INDEX login_challenges_account_idx ON login_challenges (account_id);
+CREATE INDEX login_challenges_expiry_idx ON login_challenges (expires_at);
 
 CREATE TABLE rate_limits (
   key      text PRIMARY KEY,

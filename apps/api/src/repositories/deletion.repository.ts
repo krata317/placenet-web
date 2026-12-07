@@ -1,6 +1,6 @@
 import { db, withTransaction, type Db } from '../db/pool';
 import { iso } from '../lib/rows';
-import { newId, nowIso } from '../lib/ids';
+import { nowIso } from '../lib/ids';
 import { invalidateEvaluation } from '../lib/evaluationCache';
 import type { DeletionSource } from '@placenet/shared';
 
@@ -43,11 +43,6 @@ async function closeOpenRequests(
         WHERE id = $1`,
       [request.id, note, now],
     );
-    await tx.execute(
-      `INSERT INTO review_events (id, request_id, action, from_status, to_status, note, actor_role, actor_id, at)
-       VALUES ($1, $2, 'REQUEST_REJECTED', $3, 'REJECTED', $4, 'SYSTEM', NULL, $5)`,
-      [newId('rev'), request.id, request.status, note, now],
-    );
     // The conversation closes with the request; it expires 90 days later.
     await tx.execute(
       'UPDATE announcement_channels SET closed_at = $2 WHERE request_id = $1 AND closed_at IS NULL',
@@ -71,7 +66,6 @@ async function purgeCredentials(tx: Db, accountIds: string[], emails: string[]):
 async function clearStudentRecords(tx: Db, studentIds: string[]): Promise<void> {
   if (studentIds.length === 0) return;
   await tx.execute('DELETE FROM educations WHERE student_id = ANY($1::text[])', [studentIds]);
-  await tx.execute('DELETE FROM experiences WHERE student_id = ANY($1::text[])', [studentIds]);
   await tx.execute('DELETE FROM student_skills WHERE student_id = ANY($1::text[])', [studentIds]);
   // The shortlist row stays so the institute's recipient count remains accurate;
   // it simply points at a student with no name or email any more.

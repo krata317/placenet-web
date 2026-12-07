@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   class10Schema,
   class12Schema,
-  experienceSchema,
   profileUpdateSchema,
   skillSelectionSchema,
   ongoingSchema,
@@ -108,37 +107,6 @@ studentRouter.delete(
       throw badRequest('Class 10, Class 12 and your course are required for placement eligibility. Update them instead of deleting.');
     }
     const profile = await studentService.deleteEducation(currentUser(req).id, currentInstituteId(req), level);
-    res.json({ profile });
-  }),
-);
-
-studentRouter.post(
-  '/me/experiences',
-  asyncHandler(async (req, res) => {
-    const body = parseBody(experienceSchema, req.body);
-    const profile = await studentService.addExperience(currentUser(req).id, currentInstituteId(req), body);
-    res.status(201).json({ profile });
-  }),
-);
-
-studentRouter.put(
-  '/me/experiences/:id',
-  asyncHandler(async (req, res) => {
-    const body = parseBody(experienceSchema, req.body);
-    const profile = await studentService.updateExperience(
-      currentUser(req).id,
-      currentInstituteId(req),
-      req.params.id as string,
-      body,
-    );
-    res.json({ profile });
-  }),
-);
-
-studentRouter.delete(
-  '/me/experiences/:id',
-  asyncHandler(async (req, res) => {
-    const profile = await studentService.deleteExperience(currentUser(req).id, currentInstituteId(req), req.params.id as string);
     res.json({ profile });
   }),
 );

@@ -27,6 +27,15 @@ export const onboardingService = {
   },
 
   /**
+   * The "Clear" button next to the decided requests. Approved rows duplicate the
+   * student record and rejected ones were already explained by email, so the
+   * placement team can drop them at any time.
+   */
+  async clearHistory(instituteId: string): Promise<number> {
+    return onboardingRepository.clearDecided(instituteId);
+  },
+
+  /**
    * Approves several requests in one call. Each one is independent, so a single
    * bad row does not stop the rest; the caller gets a per-request result.
    */
@@ -126,6 +135,8 @@ export const onboardingService = {
       } else {
         await send('onboarding-approved', notify);
       }
+      // Only the newest few decisions are kept, so the table cannot grow.
+      await onboardingRepository.pruneDecided(input.instituteId);
       return { status: 'APPROVED' };
     }
 
@@ -145,6 +156,7 @@ export const onboardingService = {
         instituteName: institute.name,
       }),
     );
+    await onboardingRepository.pruneDecided(input.instituteId);
     return { status: 'REJECTED' };
   },
 

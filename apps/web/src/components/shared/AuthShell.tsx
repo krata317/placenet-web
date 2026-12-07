@@ -23,8 +23,11 @@ export const AuthShell = ({
   footer?: ReactNode;
   wide?: boolean;
 }) => (
-  <div className="grid min-h-screen lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-    <div className="flex flex-col px-5 py-8 sm:px-10">
+  // On a large screen the frame is exactly one viewport tall and only the form
+  // column scrolls, so the brand panel never moves while a long form is filled
+  // in. On a phone there is no panel, so the page scrolls as usual.
+  <div className="grid min-h-screen lg:h-screen lg:overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+    <div className="flex flex-col overflow-y-auto px-5 py-8 sm:px-10">
       <Link to="/" className="w-fit rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <Logo />
       </Link>
@@ -46,7 +49,7 @@ export const AuthShell = ({
     </div>
 
     {/* Brand panel: hidden on small screens, where the form needs the full width. */}
-    <div className="relative hidden overflow-hidden border-l border-border bg-muted/30 lg:block">
+    <div className="relative hidden h-full overflow-hidden border-l border-border bg-muted/30 lg:block">
       <div className="grid-bg pointer-events-none absolute inset-0 opacity-70" aria-hidden />
       <div className="glow pointer-events-none absolute inset-x-0 top-0 h-[420px]" aria-hidden />
 

@@ -95,7 +95,7 @@ export const recruiterRepository = {
   /** The one-time first sign-in: choose a username, optionally add contact details. */
   async completeSetup(
     recruiterId: string,
-    input: { username: string; contactPersonName: string | null; contactPhone: string | null; description: string | null },
+    input: { username: string; contactPersonName: string; contactPhone: string; description: string | null },
   ): Promise<boolean> {
     const now = nowIso();
     return withTransaction(async (tx) => {

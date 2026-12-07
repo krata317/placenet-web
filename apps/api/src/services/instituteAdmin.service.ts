@@ -13,8 +13,25 @@ import { shortlistRepository } from '../repositories/shortlist.repository';
 import { courseRepository } from '../repositories/course.repository';
 import { announcementRepository } from '../repositories/announcement.repository';
 import { onboardingRepository } from '../repositories/onboarding.repository';
+import { blacklistRepository } from '../repositories/blacklist.repository';
+import { invalidateEvaluation } from '../lib/evaluationCache';
 import { calculateCompletion } from './student.service';
+import { instituteRepository } from '../repositories/institute.repository';
+import { emailService } from './email.service';
 import { conflict, notFound } from '../lib/errors';
+import { logger } from '../lib/logger';
+
+/** `2026-01-31` rendered as `31 January 2026`, for emails and notices. */
+const readableDate = (isoDate: string): string => {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  if (!year || !month || !day) return isoDate;
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+};
 
 export const instituteAdminService = {
   /** Every count is scoped to the administrator's own institute. */
@@ -105,8 +122,8 @@ export const instituteAdminService = {
           createdAt: pending.createdAt,
           updatedAt: pending.createdAt,
           education: [],
-          experiences: [],
           skills: [],
+          blacklist: null,
         },
         completion: { percent: 0, completed: 0, total: 0, missing: [] },
         shortlistHistory: [],
@@ -143,6 +160,61 @@ export const instituteAdminService = {
     return requests.map((request) => ({ ...request, channels: channels.get(request.id) ?? [] }));
   },
 
+  /**
+   * Bars a student from every shortlist until a date, or lifts an existing bar.
+   * Nothing about the account changes: they can still sign in and keep their
+   * profile current.
+   */
+  async blacklistStudent(
+    instituteId: string,
+    studentId: string,
+    adminId: string,
+    input: { days: number | null; until: string | null; notify: boolean; reason: string | null },
+  ): Promise<InstituteStudentDetail> {
+    const profile = await studentRepository.getProfile(studentId, instituteId);
+    if (!profile) throw notFound("We couldn't find that student.");
+
+    const saved = await blacklistRepository.upsert({
+      studentId,
+      instituteId,
+      until: input.until,
+      days: input.days,
+      reason: input.reason,
+      adminId,
+    });
+    if (!saved) throw notFound("We couldn't find that student.");
+
+    // The candidate list is cached per institute, so it must be rebuilt.
+    invalidateEvaluation(instituteId);
+
+    if (input.notify) {
+      try {
+        await emailService.sendStudentBlacklisted({
+          to: profile.email,
+          studentName: profile.fullName,
+          instituteName: (await instituteNameOf(instituteId)) ?? 'your institute',
+          until: readableDate(saved.until),
+          reason: input.reason,
+        });
+      } catch (error) {
+        logger.warn('Blacklist email failed', {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    return this.getStudentDetail(instituteId, studentId);
+  },
+
+  async liftBlacklist(instituteId: string, studentId: string): Promise<InstituteStudentDetail> {
+    const profile = await studentRepository.getProfile(studentId, instituteId);
+    if (!profile) throw notFound("We couldn't find that student.");
+
+    await blacklistRepository.remove(studentId, instituteId);
+    invalidateEvaluation(instituteId);
+    return this.getStudentDetail(instituteId, studentId);
+  },
+
   /** Corrects a registration number on an active student. */
   async updateStudentRollNumber(instituteId: string, studentId: string, rollNumber: string): Promise<void> {
     const profile = await studentRepository.getProfile(studentId, instituteId);
@@ -159,3 +231,9 @@ export const instituteAdminService = {
     if (!updated) throw notFound("We couldn't find that student.");
   },
 };
+
+/** The institute's display name, for the blacklist email. */
+async function instituteNameOf(instituteId: string): Promise<string | null> {
+  const institute = await instituteRepository.findById(instituteId);
+  return institute?.name ?? null;
+}

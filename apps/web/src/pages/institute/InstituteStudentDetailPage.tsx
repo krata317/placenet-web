@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Briefcase, ExternalLink, GraduationCap, ListChecks, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, ExternalLink, GraduationCap, ListChecks, Pencil, RotateCcw, Sparkle, Trash2 } from 'lucide-react';
 import type { DeletionScheduleResult, EducationRecord, InstituteStudentDetail } from '@placenet/shared';
 import { DELETION_GRACE_DAYS } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -12,7 +12,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Field, Input, PasswordInput } from '@/components/ui/form';
+import { Field, Input, PasswordInput, Textarea } from '@/components/ui/form';
+import { Segmented } from '@/components/ui/segmented';
 import { TD, TH, TBody, THead, TR, Table, TableWrap } from '@/components/ui/table';
 import { formatDate, formatDateTime, scoreText, statusLabel, statusTone } from '@/lib/utils';
 
@@ -34,6 +35,12 @@ export const InstituteStudentDetailPage = () => {
   const [confirm, setConfirm] = useState('');
   const [editRollOpen, setEditRollOpen] = useState(false);
   const [rollDraft, setRollDraft] = useState('');
+  const [blacklistOpen, setBlacklistOpen] = useState(false);
+  const [blacklistMode, setBlacklistMode] = useState<'days' | 'until'>('days');
+  const [blacklistDays, setBlacklistDays] = useState('30');
+  const [blacklistUntil, setBlacklistUntil] = useState('');
+  const [blacklistNotify, setBlacklistNotify] = useState(true);
+  const [blacklistReason, setBlacklistReason] = useState('');
 
   const detail = useQuery({
     queryKey: ['institute', 'student', id],
@@ -50,6 +57,30 @@ export const InstituteStudentDetailPage = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['institute'] });
       setEditRollOpen(false);
+    },
+  });
+
+  const saveBlacklist = useMutation({
+    mutationFn: () =>
+      api.post<InstituteStudentDetail>(`/institute/students/${id}/blacklist`, {
+        days: blacklistMode === 'days' ? Number(blacklistDays) : null,
+        until: blacklistMode === 'until' ? blacklistUntil : null,
+        notify: blacklistNotify,
+        reason: blacklistReason.trim() === '' ? null : blacklistReason.trim(),
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['institute', 'student', id], data);
+      queryClient.invalidateQueries({ queryKey: ['institute'] });
+      setBlacklistOpen(false);
+      setBlacklistReason('');
+    },
+  });
+
+  const liftBlacklist = useMutation({
+    mutationFn: () => api.delete<InstituteStudentDetail>(`/institute/students/${id}/blacklist`),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['institute', 'student', id], data);
+      queryClient.invalidateQueries({ queryKey: ['institute'] });
     },
   });
 
@@ -168,7 +199,7 @@ export const InstituteStudentDetailPage = () => {
               {profile.phone ? ` · ${profile.phone}` : ''}
             </p>
             <p className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
-              <span className="font-mono text-[12px] text-foreground">{profile.rollNumber}</span>
+              <span className="text-[13px] text-foreground">{profile.rollNumber}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -224,8 +255,8 @@ export const InstituteStudentDetailPage = () => {
           <p className="text-[13px] font-medium text-muted-foreground">Skills</p>
           <p className="mt-3 text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{profile.skills.length}</p>
           <p className="mt-3 flex items-center gap-1 text-[12px] text-muted-foreground">
-            <Briefcase className="h-3 w-3" />
-            {profile.experiences.length} {profile.experiences.length === 1 ? 'experience' : 'experiences'}
+            <Sparkle className="h-3 w-3" />
+            from the global catalogue
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
@@ -327,35 +358,10 @@ export const InstituteStudentDetailPage = () => {
 
       <Card>
         <CardHeader>
-          <CardTitle>Experience</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {profile.experiences.length === 0 ? (
-            <p className="text-[13px] text-muted-foreground">Nothing added yet</p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {profile.experiences.map((record) => (
-                <div key={record.id} className="rounded-xl border border-border/70 p-4">
-                  <p className="text-[13px] font-medium text-foreground">
-                    {record.jobTitle} · {record.organization}
-                  </p>
-                  <p className="text-[12px] text-muted-foreground">
-                    {record.startDate} → {record.isCurrent ? 'Present' : record.endDate ?? '—'}
-                  </p>
-                  {record.description ? (
-                    <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">{record.description}</p>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Shortlist history</CardTitle>
-          <p className="text-[13px] text-muted-foreground">Roles this student has been put forward for.</p>
+          <CardTitle>Recent shortlist history</CardTitle>
+          <p className="text-[13px] text-muted-foreground">
+            The latest requests this student was put forward for. Older ones stay in the request itself.
+          </p>
         </CardHeader>
         <CardContent className="p-0">
           {data.shortlistHistory.length === 0 ? (
@@ -368,7 +374,7 @@ export const InstituteStudentDetailPage = () => {
                 <THead>
                   <TR>
                     <TH>Recruiter</TH>
-                    <TH>Role</TH>
+                    <TH>Request</TH>
                     <TH>Status</TH>
                     <TH>Shortlisted</TH>
                     <TH>Sent</TH>
@@ -395,6 +401,51 @@ export const InstituteStudentDetailPage = () => {
                 </TBody>
               </Table>
             </TableWrap>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className={profile.blacklist ? 'border-warning/40' : undefined}>
+        <CardHeader>
+          <CardTitle>Blacklist</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {profile.blacklist ? (
+            <>
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                Shortlisting is paused until{' '}
+                <span className="font-medium text-foreground">
+                  {new Date(profile.blacklist.until).toLocaleDateString('en-GB', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                    timeZone: 'UTC',
+                  })}
+                </span>
+                . This student is not eligible for any shortlist, whatever their academic record.
+              </p>
+              {profile.blacklist.reason ? (
+                <p className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">
+                  {profile.blacklist.reason}
+                </p>
+              ) : null}
+              {liftBlacklist.isError ? <Alert tone="error">{errorMessage(liftBlacklist.error)}</Alert> : null}
+              <Button variant="outline" onClick={() => liftBlacklist.mutate()} disabled={liftBlacklist.isPending}>
+                {liftBlacklist.isPending ? <Spinner /> : <Ban className="h-4 w-4" />}
+                Lift blacklist
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                Bar this student from every shortlist for a period. Their account keeps working; only their
+                eligibility changes.
+              </p>
+              <Button variant="outline" onClick={() => setBlacklistOpen(true)}>
+                <Ban className="h-4 w-4" />
+                Blacklist student
+              </Button>
+            </>
           )}
         </CardContent>
       </Card>
@@ -431,7 +482,6 @@ export const InstituteStudentDetailPage = () => {
                 id="editRollNumber"
                 value={rollDraft}
                 onChange={(event) => setRollDraft(event.target.value)}
-                className="font-mono tracking-wide"
                 autoComplete="off"
                 autoFocus
               />
@@ -509,6 +559,101 @@ export const InstituteStudentDetailPage = () => {
               >
                 {remove.isPending ? <Spinner /> : <Trash2 className="h-3.5 w-3.5" />}
                 Remove student
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={blacklistOpen}
+        onOpenChange={(open) => {
+          setBlacklistOpen(open);
+          if (!open) saveBlacklist.reset();
+        }}
+      >
+        <DialogContent
+          title="Blacklist this student?"
+          description="They stay signed in, but cannot be shortlisted until the date you choose."
+        >
+          <div className="space-y-4">
+            {saveBlacklist.isError ? <Alert tone="error">{errorMessage(saveBlacklist.error)}</Alert> : null}
+
+            <Segmented
+              value={blacklistMode}
+              options={[
+                { value: 'days', label: 'Number of days' },
+                { value: 'until', label: 'Until a date' },
+              ]}
+              onChange={setBlacklistMode}
+              size="sm"
+            />
+
+            {blacklistMode === 'days' ? (
+              <Field label="Days" htmlFor="blacklistDays" hint="Between 1 and 3650." required>
+                <Input
+                  id="blacklistDays"
+                  value={blacklistDays}
+                  onChange={(event) => setBlacklistDays(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                  inputMode="numeric"
+                />
+              </Field>
+            ) : (
+              <Field label="Ends on" htmlFor="blacklistUntil" required>
+                <Input
+                  id="blacklistUntil"
+                  type="date"
+                  value={blacklistUntil}
+                  min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
+                  onChange={(event) => setBlacklistUntil(event.target.value)}
+                />
+              </Field>
+            )}
+
+            <label htmlFor="blacklistNotify" className="flex cursor-pointer items-start gap-2.5 text-[13px] text-muted-foreground">
+              <input
+                id="blacklistNotify"
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded-[5px] border-input accent-primary"
+                checked={blacklistNotify}
+                onChange={(event) => setBlacklistNotify(event.target.checked)}
+              />
+              <span>
+                <span className="block font-medium text-foreground">Inform the student</span>
+                Email them the end date and, if you write one, the note below.
+              </span>
+            </label>
+
+            {blacklistNotify ? (
+              <Field
+                label="Note for the student"
+                htmlFor="blacklistReason"
+                hint="Optional. Included in the email."
+              >
+                <Textarea
+                  id="blacklistReason"
+                  rows={3}
+                  maxLength={1000}
+                  value={blacklistReason}
+                  onChange={(event) => setBlacklistReason(event.target.value)}
+                />
+              </Field>
+            ) : null}
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => setBlacklistOpen(false)} disabled={saveBlacklist.isPending}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => saveBlacklist.mutate()}
+                disabled={
+                  saveBlacklist.isPending ||
+                  (blacklistMode === 'days' && !(Number(blacklistDays) >= 1 && Number(blacklistDays) <= 3650)) ||
+                  (blacklistMode === 'until' && blacklistUntil === '')
+                }
+              >
+                {saveBlacklist.isPending ? <Spinner /> : <Ban className="h-3.5 w-3.5" />}
+                Blacklist
               </Button>
             </div>
           </div>

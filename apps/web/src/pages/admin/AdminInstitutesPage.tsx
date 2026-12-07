@@ -54,7 +54,7 @@ export const AdminInstitutesPage = () => {
               {items.map((institute) => (
                 <TR key={institute.id}>
                   <TD className="font-medium text-foreground">{institute.name}</TD>
-                  <TD className="font-mono text-[13px] text-muted-foreground">{institute.aisheCode}</TD>
+                  <TD className="text-[13px] text-muted-foreground">{institute.aisheCode}</TD>
                   <TD className="text-muted-foreground">
                     {institute.district}, {institute.state}
                   </TD>

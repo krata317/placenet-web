@@ -22,6 +22,8 @@ export interface EvaluationProfile {
   gender: Gender | null;
   education: EducationRecord[];
   skills: { id: string; name: string }[];
+  /** Set while the placement cell has barred this student; the date is inclusive. */
+  blacklistedUntil: string | null;
 }
 
 const findEducation = (education: EducationRecord[], level: EducationRecord['level']): EducationRecord | null =>
@@ -77,6 +79,23 @@ export function evaluateCandidate(
   requestSkillIds: string[] = [],
 ): ShortlistCandidate {
   const checks: EligibilityCheck[] = [];
+
+  // The blacklist comes first: it overrides every academic rule, so a reader
+  // should see it before a list of criteria the student happens to meet.
+  if (!student.blacklistedUntil) {
+    checks.push(skipped('blacklist', 'Blacklist'));
+  } else {
+    checks.push(
+      fail(
+        'blacklist',
+        'Blacklist',
+        'Not blacklisted by the placement cell',
+        `Until ${student.blacklistedUntil}`,
+        `The placement cell has paused this student's shortlisting until ${student.blacklistedUntil}.`,
+      ),
+    );
+  }
+
   const class10 = findEducation(student.education, 'CLASS_10');
   const class12 = findEducation(student.education, 'CLASS_12');
   // The ongoing course is the student's main course: it carries the score,
@@ -258,6 +277,7 @@ export function evaluateCandidate(
       : null,
     class10Percentage: class10?.scoreValue ?? null,
     class12Percentage: class12?.scoreValue ?? null,
+    blacklistedUntil: student.blacklistedUntil,
     matchedSkills,
     totalSkills: requestSkillIds.length,
     shortlisted: false,

@@ -41,15 +41,15 @@ recruiterRouter.get(
   }),
 );
 
-/** The first sign-in: choose a username and optionally add contact details. */
+/** The first sign-in: choose a username and give the placement cell a contact. */
 recruiterRouter.post(
   '/setup',
   asyncHandler(async (req, res) => {
     const body = parseBody(recruiterSetupSchema, req.body);
     await completeRecruiterSetup(currentUser(req).id, {
       username: body.username,
-      contactPersonName: body.contactPersonName ?? null,
-      contactPhone: body.contactPhone ?? null,
+      contactPersonName: body.contactPersonName,
+      contactPhone: body.contactPhone,
       description: body.description ?? null,
     });
     res.json({ ok: true });

@@ -313,4 +313,9 @@ export const passwordResetRepository = {
     );
     return row ? toReset(row) : null;
   },
+
+  /** Removes links that expired or were used long ago. */
+  async prune(cutoff: string): Promise<number> {
+    return db.execute('DELETE FROM password_resets WHERE expires_at < $1', [cutoff]);
+  },
 };

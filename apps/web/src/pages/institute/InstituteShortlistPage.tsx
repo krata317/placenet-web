@@ -172,7 +172,10 @@ export const InstituteShortlistPage = () => {
                   />
                 </TD>
                 <TD>
-                  <p className="font-medium text-foreground">{candidate.fullName}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-medium text-foreground">{candidate.fullName}</p>
+                    {candidate.blacklistedUntil ? <Badge variant="warning">Blacklisted</Badge> : null}
+                  </div>
                   <p className="text-[12px] text-muted-foreground">
                     {candidate.rollNumber} · {candidate.email}
                   </p>

@@ -152,7 +152,7 @@ export const shortlistService = {
 
     if (ineligible.length > 0) {
       throw conflict(
-        'Eligibility was re-checked and some selected students no longer meet the academic criteria. Remove them and try again.',
+        'Eligibility was re-checked and some selected students are no longer eligible. Remove them and try again.',
         { ineligible },
       );
     }

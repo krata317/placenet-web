@@ -46,6 +46,14 @@ adminRouter.get(
   }),
 );
 
+/** Forgets every decided application. Only the latest few are ever kept. */
+adminRouter.delete(
+  '/requests/history',
+  asyncHandler(async (_req, res) => {
+    res.json({ removed: await adminService.clearHistory() });
+  }),
+);
+
 adminRouter.post(
   '/requests/:id/decision',
   asyncHandler(async (req, res) => {

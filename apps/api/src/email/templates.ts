@@ -191,6 +191,36 @@ export function registrationDecisionEmail(params: {
   return { subject, html, text };
 }
 
+/**
+ * An institute or recruiter application that nobody answered in time. The
+ * address is free again, so the email says so plainly.
+ */
+export function registrationExpiredEmail(params: {
+  name: string;
+  kind: 'INSTITUTE' | 'RECRUITER';
+  days: number;
+  registerUrl: string;
+}): RenderedEmail {
+  const subject = 'Your Placenet request has closed';
+  const html = layout({
+    heading: 'Your request expired',
+    intro: `The Placenet team did not get to the request for <strong>${escapeHtml(params.name)}</strong> within ${params.days} days, so it has closed.`,
+    paragraphs: [
+      'This is not a rejection. The email address is free again, and you can send a fresh request whenever you like.',
+    ],
+    button: { label: 'Register again', url: params.registerUrl },
+  });
+  const text = [
+    'Your request expired',
+    '',
+    `The Placenet team did not get to the request for ${params.name} within ${params.days} days, so it has closed.`,
+    'This is not a rejection. You can send a fresh request whenever you like.',
+    '',
+    `Register again: ${params.registerUrl}`,
+  ].join('\n');
+  return { subject, html, text };
+}
+
 export function adminNewRequestEmail(params: { kind: 'INSTITUTE' | 'RECRUITER'; name: string; email: string; link: string }): RenderedEmail {
   const subject = `New ${params.kind === 'INSTITUTE' ? 'institute' : 'recruiter'} request: ${params.name}`;
   const html = layout({
@@ -442,6 +472,38 @@ export function onboardingExpiredEmail(params: { studentName: string; instituteN
     '',
     `The placement team at ${params.instituteName} didn't get to your request within 14 days, so it has closed.`,
     'You can apply again whenever you are ready.',
+  ].join('\n');
+  return { subject, html, text };
+}
+
+/** Sent when a placement cell bars a student from shortlists. */
+export function studentBlacklistedEmail(params: {
+  studentName: string;
+  instituteName: string;
+  until: string;
+  reason: string | null;
+}): RenderedEmail {
+  const subject = 'Your placement cell has paused your shortlisting';
+  const reason = params.reason
+    ? [`A note from your placement cell: ${escapeHtml(params.reason)}`]
+    : [];
+  const html = layout({
+    heading: 'Shortlisting paused',
+    intro: `<strong>${escapeHtml(params.instituteName)}</strong> has paused shortlisting for you until <strong>${escapeHtml(params.until)}</strong>.`,
+    paragraphs: [
+      'Until then you will not be put forward for any hiring request, whatever your academic record.',
+      ...reason,
+      'Contact your placement cell if you think this is a mistake.',
+    ],
+    note: 'You can still sign in and keep your profile up to date.',
+  });
+  const text = [
+    'Shortlisting paused',
+    '',
+    `${params.instituteName} has paused shortlisting for you until ${params.until}.`,
+    'Until then you will not be put forward for any hiring request.',
+    ...(params.reason ? [`Note from your placement cell: ${params.reason}`] : []),
+    'Contact your placement cell if you think this is a mistake.',
   ].join('\n');
   return { subject, html, text };
 }

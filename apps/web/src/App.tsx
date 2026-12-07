@@ -19,6 +19,7 @@ import { ScheduledDeletionPage } from '@/pages/ScheduledDeletionPage';
 import { StudentDashboardPage } from '@/pages/student/StudentDashboardPage';
 import { StudentProfilePage } from '@/pages/student/StudentProfilePage';
 import { StudentRequestsPage } from '@/pages/student/StudentRequestsPage';
+import { StudentRequestDetailPage } from '@/pages/student/StudentRequestDetailPage';
 import { InstituteDashboardPage } from '@/pages/institute/InstituteDashboardPage';
 import { InstituteOnboardingPage } from '@/pages/institute/InstituteOnboardingPage';
 import { InstituteStudentsPage } from '@/pages/institute/InstituteStudentsPage';
@@ -172,6 +173,7 @@ export const App = () => (
         <Route index element={<StudentDashboardPage />} />
         <Route path="profile" element={<StudentProfilePage />} />
         <Route path="requests" element={<StudentRequestsPage />} />
+        <Route path="requests/:id" element={<StudentRequestDetailPage />} />
         <Route path="chats/:channelId" element={<AnnouncementPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

@@ -24,6 +24,7 @@ const student = (overrides: Partial<EvaluationProfile> = {}): EvaluationProfile 
   gender: 'FEMALE',
   education: [],
   skills: [],
+  blacklistedUntil: null,
   ...overrides,
 });
 
@@ -66,10 +67,11 @@ describe('evaluateCandidate — baseline', () => {
     expect(result.checks.every((item) => item.status === 'SKIPPED')).toBe(true);
   });
 
-  it('covers every academic rule plus gender, so the page shows the full picture', () => {
+  it('covers the blacklist plus every academic rule and gender, so the page shows the full picture', () => {
     const result = evaluateCandidate(complete(), criteria({ femaleOnly: true }), new Map([['crs_1', 'B.Tech Computer Science']]));
 
     expect(result.checks.map((item) => item.key)).toEqual([
+      'blacklist',
       'class10',
       'class12',
       'courseScore',
@@ -78,6 +80,25 @@ describe('evaluateCandidate — baseline', () => {
       'graduationYear',
       'backlogs',
     ]);
+  });
+
+  it('is ineligible while the placement cell has blacklisted the student', () => {
+    const result = evaluateCandidate(student({ blacklistedUntil: '2027-03-31' }), criteria());
+
+    const check = checkFor(result, 'blacklist');
+    expect(check.status).toBe('FAIL');
+    expect(check.observed).toBe('Until 2027-03-31');
+    expect(result.eligible).toBe(false);
+    expect(result.blacklistedUntil).toBe('2027-03-31');
+    // The reason is the first thing a reader sees.
+    expect(result.reasons[0]).toContain('2027-03-31');
+  });
+
+  it('passes the blacklist check when no blacklist is in force', () => {
+    const result = evaluateCandidate(student(), criteria());
+
+    expect(checkFor(result, 'blacklist').status).toBe('SKIPPED');
+    expect(result.eligible).toBe(true);
   });
 
   it('never produces a skills check: skills do not filter a shortlist', () => {

@@ -5,7 +5,6 @@ import { newId, nowIso } from '../lib/ids';
 import type {
   EducationLevel,
   EducationRecord,
-  ExperienceRecord,
   StudentProfile,
   StudentShortlistHistoryItem,
 } from '@placenet/shared';
@@ -25,6 +24,8 @@ interface StudentQueryRow {
   github: string | null;
   portfolio: string | null;
   resume_url: string | null;
+  blacklisted_until: string | null;
+  blacklist_reason: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -43,16 +44,6 @@ interface EducationQueryRow {
   active_backlogs: number | null;
 }
 
-interface ExperienceQueryRow {
-  id: string;
-  organization: string;
-  job_title: string;
-  start_date: string;
-  end_date: string | null;
-  is_current: boolean;
-  description: string | null;
-}
-
 const toEducation = (row: EducationQueryRow): EducationRecord => ({
   id: row.id,
   level: row.level,
@@ -65,16 +56,6 @@ const toEducation = (row: EducationQueryRow): EducationRecord => ({
   scoreValue: numOrNull(row.score_value),
   scoreScale: numOrNull(row.score_scale),
   activeBacklogs: numOrNull(row.active_backlogs),
-});
-
-const toExperience = (row: ExperienceQueryRow): ExperienceRecord => ({
-  id: row.id,
-  organization: row.organization,
-  jobTitle: row.job_title,
-  startDate: row.start_date,
-  endDate: row.end_date ?? null,
-  isCurrent: row.is_current === true,
-  description: row.description ?? null,
 });
 
 /** Only these columns can be written through the profile form. */
@@ -101,15 +82,6 @@ const EDUCATION_COLUMNS: Record<string, string> = {
   scoreValue: 'score_value',
   scoreScale: 'score_scale',
   activeBacklogs: 'active_backlogs',
-};
-
-const EXPERIENCE_COLUMNS: Record<string, string> = {
-  organization: 'organization',
-  jobTitle: 'job_title',
-  startDate: 'start_date',
-  endDate: 'end_date',
-  isCurrent: 'is_current',
-  description: 'description',
 };
 
 export interface StudentListFilters {
@@ -149,8 +121,9 @@ export interface EvaluationStudentRow {
   gender: StudentProfile['gender'];
   emailNotifications: boolean;
   education: EducationRecord[];
-  experiences: ExperienceRecord[];
   skills: { id: string; name: string }[];
+  /** Set while a blacklist is in force; the date is inclusive. */
+  blacklistedUntil: string | null;
 }
 
 export const studentRepository = {
@@ -158,25 +131,22 @@ export const studentRepository = {
     const student = await db.queryOne<StudentQueryRow>(
       `SELECT s.id, a.email, a.email_notifications, s.full_name, s.roll_number, s.date_of_birth, s.gender,
               s.phone, s.city, s.state, s.linkedin, s.github, s.portfolio, s.resume_url,
+              b.until_date::text AS blacklisted_until, b.reason AS blacklist_reason,
               s.created_at, s.updated_at
          FROM students s
          JOIN accounts a ON a.id = s.account_id
+         LEFT JOIN student_blacklists b ON b.student_id = s.id AND b.until_date >= CURRENT_DATE
         WHERE s.id = $1 AND s.institute_id = $2 AND s.deleted_at IS NULL
           AND a.deletion_scheduled_at IS NULL`,
       [studentId, instituteId],
     );
     if (!student) return null;
 
-    const [education, experiences, skills] = await Promise.all([
+    const [education, skills] = await Promise.all([
       db.query<EducationQueryRow>(
         `SELECT id, level, board, stream, course_id, course_name, passing_year,
                 score_type, score_value, score_scale, active_backlogs
            FROM educations WHERE student_id = $1`,
-        [studentId],
-      ),
-      db.query<ExperienceQueryRow>(
-        `SELECT id, organization, job_title, start_date, end_date, is_current, description
-           FROM experiences WHERE student_id = $1 ORDER BY start_date DESC`,
         [studentId],
       ),
       db.query<{ id: string; name: string }>(
@@ -205,8 +175,10 @@ export const studentRepository = {
       createdAt: iso(student.created_at) as string,
       updatedAt: iso(student.updated_at ?? student.created_at) as string,
       education: education.map(toEducation),
-      experiences: experiences.map(toExperience),
       skills: skills.map((skill) => ({ id: skill.id, name: skill.name })),
+      blacklist: student.blacklisted_until
+        ? { until: student.blacklisted_until, reason: student.blacklist_reason ?? null }
+        : null,
     };
   },
 
@@ -291,70 +263,6 @@ export const studentRepository = {
         USING students s
         WHERE e.student_id = s.id AND s.id = $1 AND s.institute_id = $2 AND e.level = $3`,
       [studentId, instituteId, level],
-    );
-    return changed > 0;
-  },
-
-  async addExperience(studentId: string, instituteId: string, props: Record<string, unknown>): Promise<string> {
-    invalidateEvaluation(instituteId);
-    const id = newId('exp');
-    await db.execute(
-      `INSERT INTO experiences (id, student_id, organization, job_title, start_date, end_date,
-                                is_current, description, created_at, updated_at)
-       SELECT $1, s.id, $3, $4, $5, $6, $7, $8, $9, $9
-         FROM students s
-        WHERE s.id = $2 AND s.institute_id = $10 AND s.deleted_at IS NULL`,
-      [
-        id,
-        studentId,
-        props.organization ?? null,
-        props.jobTitle ?? null,
-        props.startDate ?? null,
-        props.endDate ?? null,
-        props.isCurrent === true,
-        props.description ?? null,
-        nowIso(),
-        instituteId,
-      ],
-    );
-    return id;
-  },
-
-  async updateExperience(
-    studentId: string,
-    instituteId: string,
-    experienceId: string,
-    props: Record<string, unknown>,
-  ): Promise<boolean> {
-    invalidateEvaluation(instituteId);
-    const entries = Object.entries(props).filter(([key]) => key in EXPERIENCE_COLUMNS);
-    if (entries.length === 0) return false;
-
-    const params: unknown[] = [experienceId, studentId, instituteId];
-    const assignments = entries.map(([key, value]) => {
-      params.push(value ?? null);
-      return `${EXPERIENCE_COLUMNS[key]} = $${params.length}`;
-    });
-    params.push(nowIso());
-    assignments.push(`updated_at = $${params.length}`);
-
-    const changed = await db.execute(
-      `UPDATE experiences x
-          SET ${assignments.join(', ')}
-         FROM students s
-        WHERE x.student_id = s.id AND x.id = $1 AND s.id = $2 AND s.institute_id = $3`,
-      params,
-    );
-    return changed > 0;
-  },
-
-  async deleteExperience(studentId: string, instituteId: string, experienceId: string): Promise<boolean> {
-    invalidateEvaluation(instituteId);
-    const changed = await db.execute(
-      `DELETE FROM experiences x
-        USING students s
-        WHERE x.student_id = s.id AND x.id = $1 AND s.id = $2 AND s.institute_id = $3`,
-      [experienceId, studentId, instituteId],
     );
     return changed > 0;
   },
@@ -534,10 +442,13 @@ export const studentRepository = {
       email: string;
       gender: StudentProfile['gender'];
       email_notifications: boolean;
+      blacklisted_until: string | null;
     }>(
-      `SELECT s.id, s.full_name, s.roll_number, a.email, s.gender, a.email_notifications
+      `SELECT s.id, s.full_name, s.roll_number, a.email, s.gender, a.email_notifications,
+              b.until_date::text AS blacklisted_until
          FROM students s
          JOIN accounts a ON a.id = s.account_id
+         LEFT JOIN student_blacklists b ON b.student_id = s.id AND b.until_date >= CURRENT_DATE
         WHERE s.institute_id = $1 AND s.deleted_at IS NULL AND a.deletion_scheduled_at IS NULL
         ORDER BY s.full_name ASC
         LIMIT $2`,
@@ -546,16 +457,11 @@ export const studentRepository = {
     if (students.length === 0) return [];
 
     const ids = students.map((student) => student.id);
-    const [education, experiences, skills] = await Promise.all([
+    const [education, skills] = await Promise.all([
       db.query<EducationQueryRow & { student_id: string }>(
         `SELECT student_id, id, level, board, stream, course_id, course_name, passing_year,
                 score_type, score_value, score_scale, active_backlogs
            FROM educations WHERE student_id = ANY($1::text[])`,
-        [ids],
-      ),
-      db.query<ExperienceQueryRow & { student_id: string }>(
-        `SELECT student_id, id, organization, job_title, start_date, end_date, is_current, description
-           FROM experiences WHERE student_id = ANY($1::text[])`,
         [ids],
       ),
       db.query<{ student_id: string; id: string; name: string }>(
@@ -577,7 +483,6 @@ export const studentRepository = {
     };
 
     const educationMap = byStudent(education);
-    const experienceMap = byStudent(experiences);
     const skillMap = byStudent(skills);
 
     return students.map((student) => ({
@@ -588,12 +493,17 @@ export const studentRepository = {
       gender: student.gender ?? null,
       emailNotifications: student.email_notifications !== false,
       education: (educationMap.get(student.id) ?? []).map(toEducation),
-      experiences: (experienceMap.get(student.id) ?? []).map(toExperience),
       skills: (skillMap.get(student.id) ?? []).map((skill) => ({ id: skill.id, name: skill.name })),
+      blacklistedUntil: student.blacklisted_until ?? null,
     }));
   },
 
-  async shortlistHistory(studentId: string, instituteId: string): Promise<StudentShortlistHistoryItem[]> {
+  /** The latest few requests this student was put forward for. */
+  async shortlistHistory(
+    studentId: string,
+    instituteId: string,
+    limit = 5,
+  ): Promise<StudentShortlistHistoryItem[]> {
     const rows = await db.query<{
       request_id: string;
       request_title: string;
@@ -608,8 +518,9 @@ export const studentRepository = {
          JOIN hiring_requests h ON h.id = sl.request_id
          JOIN recruiters rec ON rec.id = h.recruiter_id
         WHERE sl.student_id = $1 AND sl.institute_id = $2
-        ORDER BY sl.shortlisted_at DESC`,
-      [studentId, instituteId],
+        ORDER BY sl.shortlisted_at DESC
+        LIMIT $3`,
+      [studentId, instituteId, limit],
     );
 
     return rows.map((row) => ({

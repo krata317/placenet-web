@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, MessageSquare, Scale, X } from 'lucide-react';
+import { ArrowRight, Check, MessageSquare, Scale, X } from 'lucide-react';
 import type { StudentRequest } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
@@ -104,7 +104,12 @@ export const StudentRequestsPage = () => {
               <div key={request.id} className="rounded-xl border border-border bg-card p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-medium text-foreground">{request.title}</p>
+                    <Link
+                      to={`/student/requests/${request.id}`}
+                      className="block truncate text-[15px] font-medium text-foreground hover:underline"
+                    >
+                      {request.title}
+                    </Link>
                     <p className="mt-0.5 text-[13px] text-muted-foreground">
                       {request.recruiterName ?? 'Recruiter'}
                       {' · '}
@@ -115,6 +120,14 @@ export const StudentRequestsPage = () => {
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/student/requests/${request.id}`}
+                    className={cn(buttonVariants({ size: 'sm' }))}
+                  >
+                    Open request
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+
                   {chat ? (
                     <Link
                       to={`/student/chats/${chat.id}`}

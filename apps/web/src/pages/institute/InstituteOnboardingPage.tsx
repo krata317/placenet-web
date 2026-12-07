@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Search, UserPlus, X } from 'lucide-react';
+import { Check, Search, Trash2, UserPlus, X } from 'lucide-react';
 import type { OnboardingRequestSummary } from '@placenet/shared';
 import { ONBOARDING_WINDOW_DAYS } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -31,6 +31,7 @@ export const InstituteOnboardingPage = () => {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
+  const [clearing, setClearing] = useState(false);
   const [bulkResult, setBulkResult] = useState<{ approved: number; failed: { id: string; message: string }[] } | null>(
     null,
   );
@@ -74,6 +75,14 @@ export const InstituteOnboardingPage = () => {
       queryClient.invalidateQueries({ queryKey: ['institute'] });
       setApproving(null);
       setBulkResult(null);
+    },
+  });
+
+  const clearHistory = useMutation({
+    mutationFn: () => api.delete<{ removed: number }>('/institute/onboarding/history'),
+    onSuccess: () => {
+      setClearing(false);
+      queryClient.invalidateQueries({ queryKey: ['institute'] });
     },
   });
 
@@ -201,7 +210,7 @@ export const InstituteOnboardingPage = () => {
                       <p className="font-medium text-foreground">{request.fullName}</p>
                       <p className="text-[12px] text-muted-foreground">{request.email}</p>
                     </TD>
-                    <TD className="font-mono text-[13px]">{request.rollNumber}</TD>
+                    <TD className="text-[13px]">{request.rollNumber}</TD>
                     <TD className="text-muted-foreground">{formatDate(request.createdAt)}</TD>
                     <TD className="text-muted-foreground">{formatDate(request.expiresAt)}</TD>
                     <TD>
@@ -240,7 +249,15 @@ export const InstituteOnboardingPage = () => {
 
       {decided.length > 0 ? (
         <div className="space-y-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Past requests</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+              Past requests · latest {decided.length}
+            </h2>
+            <Button variant="ghost" size="sm" onClick={() => setClearing(true)}>
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear
+            </Button>
+          </div>
           <TableWrap>
             <Table>
               <THead>
@@ -258,7 +275,7 @@ export const InstituteOnboardingPage = () => {
                       <p className="font-medium text-foreground">{request.fullName}</p>
                       <p className="text-[12px] text-muted-foreground">{request.email}</p>
                     </TD>
-                    <TD className="font-mono text-[13px]">{request.rollNumber}</TD>
+                    <TD className="text-[13px]">{request.rollNumber}</TD>
                     <TD>
                       <Badge variant={statusTone(request.status)}>{statusLabel(request.status)}</Badge>
                     </TD>
@@ -275,6 +292,16 @@ export const InstituteOnboardingPage = () => {
           </TableWrap>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={clearing}
+        onOpenChange={(open) => (open ? undefined : setClearing(false))}
+        title="Clear past requests?"
+        description="Approved and rejected join requests are deleted. The students themselves, their accounts and their profiles are untouched."
+        confirmLabel="Clear"
+        onConfirm={() => clearHistory.mutate()}
+        busy={clearHistory.isPending}
+      />
 
       <ConfirmDialog
         open={approving !== null}
@@ -303,7 +330,6 @@ export const InstituteOnboardingPage = () => {
               id="approveRollNumber"
               value={approveRoll}
               onChange={(event) => setApproveRoll(event.target.value)}
-              className="font-mono tracking-wide"
               autoComplete="off"
             />
           </Field>

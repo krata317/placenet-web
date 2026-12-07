@@ -1,4 +1,4 @@
-import type { HiringRequest, JobCriteria, RequestGroup, RequestStatus, SkillOption } from '@placenet/shared';
+import type { HiringRequest, JobCriteria, RequestGroup, RequestStatus } from '@placenet/shared';
 import { requestRepository, type RequestInput } from '../repositories/request.repository';
 import { skillRepository } from '../repositories/skill.repository';
 import { courseRepository } from '../repositories/course.repository';
@@ -209,7 +209,7 @@ export const requestService = {
       throw conflict(`This request is already ${statusText(existing.status)}`);
     }
 
-    await requestRepository.submit({ requestId, recruiterId, previousStatus: existing.status });
+    await requestRepository.submit({ requestId, recruiterId });
 
     const updated = await requestRepository.getForRecruiter(requestId, recruiterId);
     if (!updated) throw notFound("We couldn't find that request.");
@@ -265,8 +265,6 @@ export const requestService = {
       instituteId,
       adminId,
       status: resolved.transition.to,
-      previousStatus: existing.status,
-      action: resolved.transition.event,
       note,
     });
 
@@ -360,11 +358,6 @@ export const requestService = {
     const request = await requestRepository.getForInstitute(requestId, instituteId);
     if (!request) throw notFound("We couldn't find that request.");
     return request;
-  },
-
-  /** Skills of a request, resolved for the compare view. */
-  async skillOptions(request: HiringRequest): Promise<SkillOption[]> {
-    return request.skills;
   },
 
   statusLabel: (status: RequestStatus): string => statusText(status),

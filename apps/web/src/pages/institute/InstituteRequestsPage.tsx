@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ListChecks, MessageSquare, Search, Users } from 'lucide-react';
+import { ArrowRight, ListChecks, MessageSquare, Search, Users } from 'lucide-react';
 import type { HiringRequest } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { DeletedNotice } from '@/components/shared/DeletedNotice';
@@ -108,6 +108,14 @@ export const InstituteRequestsPage = () => {
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/institute/requests/${request.id}`}
+                    className={cn(buttonVariants({ size: 'sm' }))}
+                  >
+                    Open request
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+
                   {recruiterChat ? (
                     <Link
                       to={`/institute/chats/${recruiterChat.id}`}

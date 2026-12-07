@@ -1,13 +1,16 @@
 import { useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search, Trash2 } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { HISTORY_PREVIEW_LIMIT, REGISTRATION_WINDOW_DAYS } from '@placenet/shared';
 import type { RegistrationRequestStatus } from '@placenet/shared';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui/feedback';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/form';
 import { Segmented } from '@/components/ui/segmented';
 import { useAdminRequests } from '@/hooks/useAdmin';
 import { RegistrationRequestCard } from './RegistrationRequestCard';
-import { errorMessage } from '@/lib/api';
+import { api, errorMessage } from '@/lib/api';
 
 const filters: { value: 'PENDING' | 'ALL' | RegistrationRequestStatus; label: string }[] = [
   { value: 'PENDING', label: 'Waiting' },
@@ -19,8 +22,18 @@ const filters: { value: 'PENDING' | 'ALL' | RegistrationRequestStatus; label: st
 export const AdminRequestsPage = () => {
   const [filter, setFilter] = useState<(typeof filters)[number]['value']>('PENDING');
   const [search, setSearch] = useState('');
+  const [clearing, setClearing] = useState(false);
+  const queryClient = useQueryClient();
 
   const requests = useAdminRequests(filter === 'ALL' ? undefined : filter);
+
+  const clearHistory = useMutation({
+    mutationFn: () => api.delete<{ removed: number }>('/admin/requests/history'),
+    onSuccess: () => {
+      setClearing(false);
+      queryClient.invalidateQueries({ queryKey: ['admin'] });
+    },
+  });
 
   if (requests.isError) return <ErrorState message={errorMessage(requests.error)} onRetry={() => requests.refetch()} />;
 
@@ -36,7 +49,15 @@ export const AdminRequestsPage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Registration requests"
-        description="Approve or reject the institutes and recruiters that asked to join. Every decision sends an email."
+        description={`Approve or reject the institutes and recruiters that asked to join. An unanswered request is rejected automatically after ${REGISTRATION_WINDOW_DAYS} days.`}
+        actions={
+          filter !== 'PENDING' ? (
+            <Button variant="outline" onClick={() => setClearing(true)}>
+              <Trash2 className="h-4 w-4" />
+              Clear history
+            </Button>
+          ) : undefined
+        }
       />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -67,12 +88,23 @@ export const AdminRequestsPage = () => {
       )}
 
       <p className="text-[12px] text-muted-foreground">
-        Rejected applicants are not blocked: they can register again with more detail.
+        Rejected applicants are not blocked: they can register again with more detail. Only the latest{' '}
+        {HISTORY_PREVIEW_LIMIT} decided requests are kept; clearing removes them.
       </p>
 
       <Button variant="ghost" size="sm" onClick={() => requests.refetch()} disabled={requests.isFetching}>
         Refresh
       </Button>
+
+      <ConfirmDialog
+        open={clearing}
+        onOpenChange={(open) => (open ? undefined : setClearing(false))}
+        title="Clear decided requests?"
+        description="Approved and rejected applications are deleted. The institutes and recruiters they created, and every account, are untouched."
+        confirmLabel="Clear"
+        onConfirm={() => clearHistory.mutate()}
+        busy={clearHistory.isPending}
+      />
     </div>
   );
 };

@@ -2,7 +2,7 @@ import { db, withTransaction } from '../db/pool';
 import { iso } from '../lib/rows';
 import { newId, nowIso } from '../lib/ids';
 import { emptyCriteria } from '@placenet/shared';
-import type { HiringRequest, JobCriteria, RequestGroup, RequestStatus, ReviewEvent, SkillOption } from '@placenet/shared';
+import type { HiringRequest, JobCriteria, RequestGroup, RequestStatus, SkillOption } from '@placenet/shared';
 
 export interface RequestInput {
   title: string;
@@ -40,7 +40,6 @@ interface RequestQueryRow {
   recruiter_deleted: boolean;
   institute_deleted: boolean;
   shortlist_count: number;
-  events: ReviewEvent[] | null;
 }
 
 const ACTIVE_STATUSES: RequestStatus[] = ['DRAFT', 'SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED'];
@@ -73,20 +72,11 @@ const REQUEST_SELECT = `
               THEN NULL ELSE i.name END AS institute_name,
          (rec.deleted_at IS NOT NULL OR ra.deletion_scheduled_at IS NOT NULL) AS recruiter_deleted,
          (i.deleted_at IS NOT NULL OR i.deletion_scheduled_at IS NOT NULL) AS institute_deleted,
-         (SELECT count(*)::int FROM shortlists sl WHERE sl.request_id = h.id) AS shortlist_count,
-         ev.events
+         (SELECT count(*)::int FROM shortlists sl WHERE sl.request_id = h.id) AS shortlist_count
     FROM hiring_requests h
     JOIN recruiters rec ON rec.id = h.recruiter_id
     LEFT JOIN accounts ra ON ra.id = rec.account_id
     JOIN institutes i ON i.id = h.institute_id
-    LEFT JOIN LATERAL (
-      SELECT json_agg(json_build_object(
-               'id', e.id, 'action', e.action, 'fromStatus', e.from_status, 'toStatus', e.to_status,
-               'note', e.note, 'actorRole', e.actor_role, 'actorId', e.actor_id, 'at', e.at
-             ) ORDER BY e.at DESC) AS events
-        FROM review_events e
-       WHERE e.request_id = h.id
-    ) ev ON true
 `;
 
 const toRequest = (row: RequestQueryRow, skills: SkillOption[]): HiringRequest => ({
@@ -117,10 +107,6 @@ const toRequest = (row: RequestQueryRow, skills: SkillOption[]): HiringRequest =
   createdAt: iso(row.created_at) as string,
   updatedAt: iso(row.updated_at ?? row.created_at) as string,
   channels: [],
-  reviewEvents: (row.events ?? []).map((event) => ({
-    ...event,
-    at: iso(event.at as unknown as Date) as string,
-  })),
 });
 
 async function skillsFor(requestIds: string[]): Promise<Map<string, SkillOption[]>> {
@@ -243,25 +229,16 @@ export const requestRepository = {
     });
   },
 
-  async submit(input: { requestId: string; recruiterId: string; previousStatus: RequestStatus }): Promise<void> {
+  async submit(input: { requestId: string; recruiterId: string }): Promise<void> {
     const now = nowIso();
-    await withTransaction(async (tx) => {
-      const changed = await tx.execute(
-        `UPDATE hiring_requests
-            SET status = 'SUBMITTED', submitted_at = $3, updated_at = $3,
-                review_note = NULL, reviewed_at = NULL
-          WHERE id = $1 AND recruiter_id = $2
-            AND status IN ('DRAFT', 'CHANGES_REQUESTED')`,
-        [input.requestId, input.recruiterId, now],
-      );
-      if (changed === 0) return;
-
-      await tx.execute(
-        `INSERT INTO review_events (id, request_id, action, from_status, to_status, note, actor_role, actor_id, at)
-         VALUES ($1, $2, 'REQUEST_SUBMITTED', $3, 'SUBMITTED', NULL, 'RECRUITER', $4, $5)`,
-        [newId('rev'), input.requestId, input.previousStatus, input.recruiterId, now],
-      );
-    });
+    await db.execute(
+      `UPDATE hiring_requests
+          SET status = 'SUBMITTED', submitted_at = $3, updated_at = $3,
+              review_note = NULL, reviewed_at = NULL
+        WHERE id = $1 AND recruiter_id = $2
+          AND status IN ('DRAFT', 'CHANGES_REQUESTED')`,
+      [input.requestId, input.recruiterId, now],
+    );
   },
 
   async review(input: {
@@ -269,25 +246,16 @@ export const requestRepository = {
     instituteId: string;
     adminId: string;
     status: RequestStatus;
-    previousStatus: RequestStatus;
-    action: string;
     note: string | null;
   }): Promise<void> {
     const now = nowIso();
-    await withTransaction(async (tx) => {
-      await tx.execute(
-        `UPDATE hiring_requests
-            SET status = $3, review_note = $4, reviewed_at = $5, reviewed_by_admin_id = $6, updated_at = $5,
-                closed_at = CASE WHEN $3 IN ('REJECTED', 'CLOSED') THEN $5 ELSE closed_at END
-          WHERE id = $1 AND institute_id = $2`,
-        [input.requestId, input.instituteId, input.status, input.note, now, input.adminId],
-      );
-      await tx.execute(
-        `INSERT INTO review_events (id, request_id, action, from_status, to_status, note, actor_role, actor_id, at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'INSTITUTE_ADMIN', $7, $8)`,
-        [newId('rev'), input.requestId, input.action, input.previousStatus, input.status, input.note, input.adminId, now],
-      );
-    });
+    await db.execute(
+      `UPDATE hiring_requests
+          SET status = $3, review_note = $4, reviewed_at = $5, reviewed_by_admin_id = $6, updated_at = $5,
+              closed_at = CASE WHEN $3 IN ('REJECTED', 'CLOSED') THEN $5 ELSE closed_at END
+        WHERE id = $1 AND institute_id = $2`,
+      [input.requestId, input.instituteId, input.status, input.note, now, input.adminId],
+    );
   },
 
   /** One side asks to close an approved request. The other has to agree. */
@@ -325,11 +293,6 @@ export const requestRepository = {
                   closure_requested_by = NULL, closure_requested_at = NULL
             WHERE id = $1`,
           [input.requestId, now],
-        );
-        await tx.execute(
-          `INSERT INTO review_events (id, request_id, action, from_status, to_status, note, actor_role, actor_id, at)
-           VALUES ($1, $2, 'REQUEST_CLOSED', 'APPROVED', 'CLOSED', NULL, $3, $4, $5)`,
-          [newId('rev'), input.requestId, input.side === 'RECRUITER' ? 'RECRUITER' : 'INSTITUTE_ADMIN', input.actorId, now],
         );
         return { closed: true };
       }
@@ -476,11 +439,6 @@ export const requestRepository = {
               SET status = 'REJECTED', review_note = $2, reviewed_at = $3, updated_at = $3, closed_at = $3
             WHERE id = $1`,
           [request.id, note, now],
-        );
-        await tx.execute(
-          `INSERT INTO review_events (id, request_id, action, from_status, to_status, note, actor_role, actor_id, at)
-           VALUES ($1, $2, 'REQUEST_REJECTED', $3, 'REJECTED', $4, 'SYSTEM', NULL, $5)`,
-          [newId('rev'), request.id, request.status, note, now],
         );
       }
     });

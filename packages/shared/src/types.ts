@@ -103,14 +103,14 @@ export interface EducationRecord {
   activeBacklogs: number | null;
 }
 
-export interface ExperienceRecord {
-  id: string;
-  organization: string;
-  jobTitle: string;
-  startDate: string;
-  endDate: string | null;
-  isCurrent: boolean;
-  description: string | null;
+/**
+ * A blacklist set by the placement cell. While it is in force the student is
+ * ineligible for every shortlist, whatever their academics. An expired
+ * blacklist is not returned, so the field is null once the date has passed.
+ */
+export interface StudentBlacklist {
+  until: string;
+  reason: string | null;
 }
 
 /** One skill from the global catalogue, as a picker shows it. */
@@ -155,8 +155,9 @@ export interface StudentProfile {
   createdAt: string;
   updatedAt: string;
   education: EducationRecord[];
-  experiences: ExperienceRecord[];
   skills: SkillOption[];
+  /** Set while the placement cell has barred this student from shortlists. */
+  blacklist: StudentBlacklist | null;
 }
 
 /**
@@ -181,18 +182,6 @@ export interface JobCriteria {
    * a skill filter.
    */
   femaleOnly: boolean;
-}
-
-export interface ReviewEvent {
-  id: string;
-  action: string;
-  fromStatus: string | null;
-  toStatus: string;
-  note: string | null;
-  /** `SYSTEM` marks an automatic decision, such as closing requests when an account is removed. */
-  actorRole: string;
-  actorId: string | null;
-  at: string;
 }
 
 /** A channel as it appears inside a request: who is in it, and how much is unread. */
@@ -245,7 +234,6 @@ export interface HiringRequest {
   updatedAt: string;
   /** Only the channels this viewer belongs to. */
   channels: ChannelRef[];
-  reviewEvents?: ReviewEvent[];
 }
 
 /** A student's view of a request they were shortlisted for. */
@@ -316,6 +304,8 @@ export interface ShortlistCandidate {
   } | null;
   class10Percentage: number | null;
   class12Percentage: number | null;
+  /** Set while the placement cell has barred this student from shortlists. */
+  blacklistedUntil: string | null;
   /** How many of the request's skills this student has, for context only. */
   matchedSkills: number;
   totalSkills: number;
@@ -371,6 +361,8 @@ export interface AuthUser {
   /** The institute this account belongs to. Resolved from the database on every request. */
   institute: InstituteSummary | null;
   emailNotifications: boolean;
+  /** True when this account must enter an emailed code after the password. */
+  twoFactorEnabled: boolean;
   /**
    * Set while the account is scheduled for deletion. The account can sign in to
    * cancel, but every other area is closed until it does.
@@ -485,6 +477,8 @@ export interface RegistrationRequestSummary {
   companyName: string | null;
   website: string | null;
   createdAt: string;
+  /** The moment an unanswered request is rejected automatically. */
+  expiresAt: string;
   decidedAt: string | null;
   decidedByName: string | null;
   /** The admin's note, sent to the applicant with the decision email. */
@@ -609,6 +603,21 @@ export interface PasswordResetContext {
   state: 'OK' | 'SCHEDULED' | 'INVALID';
   deletionScheduledAt: string | null;
   role: Role | null;
+}
+
+/**
+ * The result of a correct password. An account with two-factor enabled gets a
+ * challenge instead of a session; the code goes to its mailbox.
+ */
+export type LoginResult =
+  | { status: 'OK'; user: AuthUser }
+  | { status: 'OTP_REQUIRED'; challengeId: string; email: string; expiresAt: string };
+
+/** The two-factor toggle on the settings page. */
+export interface TwoFactorSetting {
+  twoFactorEnabled: boolean;
+  /** False when the server cannot send email, so the switch is refused. */
+  available: boolean;
 }
 
 /** The institute's own settings screen. */

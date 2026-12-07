@@ -11,6 +11,7 @@ export interface AccountRow {
   passwordHash: string;
   displayName: string;
   emailNotifications: boolean;
+  twoFactorEnabled: boolean;
   instituteId: string | null;
   instituteName: string | null;
   instituteAisheCode: string | null;
@@ -33,6 +34,7 @@ interface AccountQueryRow {
   password_hash: string;
   display_name: string | null;
   email_notifications: boolean;
+  two_factor_enabled: boolean;
   onboarding_completed_at: Date | null;
   deletion_scheduled_at: Date | null;
   deletion_source: DeletionSource | null;
@@ -54,7 +56,7 @@ interface AccountQueryRow {
 const ACCOUNT_QUERY = `
   SELECT a.id, a.role, a.email, a.username, a.password_hash,
          COALESCE(ia.full_name, r.contact_person_name, s.full_name, pa.full_name, a.email) AS display_name,
-         a.email_notifications, a.onboarding_completed_at,
+         a.email_notifications, a.two_factor_enabled, a.onboarding_completed_at,
          a.deletion_scheduled_at, a.deletion_source,
          COALESCE(ia.institute_id, s.institute_id) AS own_institute_id,
          i.id AS institute_id, i.name AS institute_name, i.aishe_code AS institute_aishe_code,
@@ -79,6 +81,7 @@ const toAccount = (row: AccountQueryRow): AccountRow => ({
   passwordHash: row.password_hash,
   displayName: row.display_name ?? row.email,
   emailNotifications: row.email_notifications !== false,
+  twoFactorEnabled: row.two_factor_enabled === true,
   instituteId: row.institute_id ?? row.own_institute_id ?? null,
   instituteName: row.institute_name ?? null,
   instituteAisheCode: row.institute_aishe_code ?? null,
@@ -134,6 +137,16 @@ export const accountRepository = {
   async setEmailNotifications(kind: Role, id: string, enabled: boolean): Promise<boolean> {
     const changed = await db.execute(
       'UPDATE accounts SET email_notifications = $3, updated_at = $4 WHERE id = $1 AND role = $2',
+      [id, kind, enabled, nowIso()],
+    );
+    return changed > 0;
+  },
+
+  /** Turns the email second factor on or off. Only the roles that may use it. */
+  async setTwoFactor(kind: Role, id: string, enabled: boolean): Promise<boolean> {
+    const changed = await db.execute(
+      `UPDATE accounts SET two_factor_enabled = $3, updated_at = $4
+        WHERE id = $1 AND role = $2 AND role IN ('RECRUITER', 'INSTITUTE_ADMIN', 'PLACENET_ADMIN')`,
       [id, kind, enabled, nowIso()],
     );
     return changed > 0;

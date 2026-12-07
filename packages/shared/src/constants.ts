@@ -39,3 +39,18 @@ export const ACTIVE_REQUEST_STATUSES = ['DRAFT', 'SUBMITTED', 'CHANGES_REQUESTED
 
 /** Statuses that are finished. */
 export const CLOSED_REQUEST_STATUSES = ['REJECTED', 'CLOSED'] as const;
+
+/**
+ * An institute or recruiter application that nobody answers is rejected
+ * automatically after this long, which frees the email address for a fresh one.
+ */
+export const REGISTRATION_WINDOW_DAYS = 30;
+
+/**
+ * Decided history is kept only for a quick glance: the latest few rows are
+ * shown, and the placement team can clear them from the page.
+ */
+export const HISTORY_PREVIEW_LIMIT = 5;
+
+/** A blacklist cannot run longer than this. */
+export const BLACKLIST_MAX_DAYS = 3650;

@@ -1,4 +1,4 @@
-import type { AuthUser, OnboardingSubmitResult, PasswordResetContext, Role } from '@placenet/shared';
+import type { AuthUser, LoginResult, OnboardingSubmitResult, PasswordResetContext, Role } from '@placenet/shared';
 import { ONBOARDING_WINDOW_DAYS, rollNumberKey } from '@placenet/shared';
 import { accountRepository, type AccountRow } from '../repositories/account.repository';
 import { deletionRepository } from '../repositories/deletion.repository';
@@ -8,9 +8,11 @@ import { onboardingRepository } from '../repositories/onboarding.repository';
 import { passwordResetRepository } from '../repositories/registration.repository';
 import { registrationRequestRepository } from '../repositories/registrationRequest.repository';
 import { sessionRepository } from '../repositories/session.repository';
+import { loginChallengeRepository } from '../repositories/loginChallenge.repository';
 import { hashPassword, verifyPassword } from '../lib/password';
-import { badRequest, conflict, forbidden, gone, unauthorized } from '../lib/errors';
-import { generateToken, hashToken, isExpired, msFromNow } from '../lib/tokens';
+import { badRequest, conflict, emailUnavailable, forbidden, gone, tooManyRequests, unauthorized } from '../lib/errors';
+import { generateOtp, generateToken, hashOtp, hashToken, isExpired, msFromNow, verifyOtpHash } from '../lib/tokens';
+import { newId } from '../lib/ids';
 import { getCachedUser, setCachedUser } from '../lib/userCache';
 import { env } from '../config/env';
 import { emailService } from './email.service';
@@ -41,6 +43,7 @@ const toAuthUser = (account: AccountRow): AuthUser => ({
   // Approval creates the account; the setup that follows is what makes it usable.
   needsSetup: account.onboardingCompletedAt === null,
   emailNotifications: account.emailNotifications,
+  twoFactorEnabled: account.twoFactorEnabled,
   deletionScheduledAt: account.deletionScheduledAt,
   deletionSource: account.deletionSource,
   ...(account.username ? { username: account.username } : {}),
@@ -59,6 +62,12 @@ const toAuthUser = (account: AccountRow): AuthUser => ({
 });
 
 const looksLikeEmail = (value: string): boolean => value.includes('@');
+
+/**
+ * Only these accounts can require a code. Students sign in with a password only,
+ * and the platform administrator opts in from its own settings page.
+ */
+const TWO_FACTOR_ROLES: Role[] = ['RECRUITER', 'INSTITUTE_ADMIN', 'PLACENET_ADMIN'];
 
 export const authService = {
   /**
@@ -129,8 +138,12 @@ export const authService = {
     return { status: 'PENDING', requestId: created.id, expiresAt: created.expiresAt };
   },
 
-  /** Sign in with an email address or a username. */
-  async login(input: { identifier: string; password: string; role?: Role }): Promise<AuthUser> {
+  /**
+   * Sign in with an email address or a username. A correct password is either
+   * enough (returns the user) or the start of a second step (returns a
+   * challenge); the session is only created by the caller that gets a user.
+   */
+  async login(input: { identifier: string; password: string; role?: Role }): Promise<LoginResult> {
     const identifier = input.identifier.trim();
     const accounts = looksLikeEmail(identifier)
       ? await accountRepository.findByEmail(identifier.toLowerCase())
@@ -192,7 +205,107 @@ export const authService = {
       throw forbidden('This administrator account is not linked to an institute. Ask for help from your placement cell.');
     }
 
+    if (account.twoFactorEnabled && TWO_FACTOR_ROLES.includes(account.kind)) {
+      return this.startLoginChallenge(account);
+    }
+
+    return { status: 'OK', user: toAuthUser(account) };
+  },
+
+  /**
+   * Emails a six-digit code and returns the challenge. Failing closed is
+   * deliberate: an account that asked for a second factor must not be let in
+   * without it just because the mail transport is down.
+   */
+  async startLoginChallenge(account: AccountRow): Promise<LoginResult> {
+    if (!emailService.isConfigured()) {
+      throw emailUnavailable(
+        'Two-factor authentication is on for this account, but this server cannot send email right now. Ask the platform administrator to check the mail settings.',
+      );
+    }
+
+    // A new sign-in replaces anything still pending for this account.
+    await loginChallengeRepository.deleteForAccount(account.id);
+
+    const id = newId('lch');
+    const otp = generateOtp();
+    const expiresAt = msFromNow(env.otpTtlMs);
+    await loginChallengeRepository.create({
+      id,
+      accountId: account.id,
+      otpHash: hashOtp(id, otp),
+      expiresAt,
+    });
+
+    // A failure here must not leave a challenge that nobody can answer.
+    try {
+      await emailService.sendOtp(account.email, 'sign-in', otp);
+    } catch (error) {
+      await loginChallengeRepository.deleteForAccount(account.id);
+      logger.warn('Two-factor code could not be sent', {
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      throw emailUnavailable('We could not send the sign-in code. Try again in a moment.');
+    }
+
+    return { status: 'OTP_REQUIRED', challengeId: id, email: account.email, expiresAt };
+  },
+
+  /** The second step: the emailed code turns the challenge into a user. */
+  async verifyLoginOtp(challengeId: string, code: string): Promise<AuthUser> {
+    const challenge = await loginChallengeRepository.findById(challengeId);
+    if (!challenge || challenge.consumedAt) {
+      throw unauthorized('This sign-in has expired. Enter your password again.');
+    }
+    if (isExpired(challenge.expiresAt)) {
+      throw gone('That code has expired. Enter your password again to get a new one.');
+    }
+    if (challenge.attempts >= env.OTP_MAX_ATTEMPTS) {
+      throw tooManyRequests('Too many incorrect codes. Enter your password again.');
+    }
+
+    if (!verifyOtpHash(challenge.id, code, challenge.otpHash)) {
+      const attempts = await loginChallengeRepository.recordFailedAttempt(challenge.id);
+      const remaining = Math.max(0, env.OTP_MAX_ATTEMPTS - attempts);
+      throw badRequest(
+        remaining > 0
+          ? `That code is not correct. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+          : 'That code is not correct. Enter your password again to get a new one.',
+      );
+    }
+
+    // Consuming first means two parallel submissions cannot both open a session.
+    const spent = await loginChallengeRepository.consume(challenge.id);
+    if (!spent) throw unauthorized('This sign-in has expired. Enter your password again.');
+
+    const account = await accountRepository.findById(challenge.role, challenge.accountId);
+    if (!account) throw unauthorized('Email/username or password is incorrect');
+    if (account.kind === 'INSTITUTE_ADMIN' && !account.instituteId && !account.deletionScheduledAt) {
+      throw forbidden('This administrator account is not linked to an institute. Ask for help from your placement cell.');
+    }
+
     return toAuthUser(account);
+  },
+
+  /** Sends a fresh code for a challenge that is still open. */
+  async resendLoginOtp(challengeId: string): Promise<void> {
+    const challenge = await loginChallengeRepository.findById(challengeId);
+    if (!challenge || challenge.consumedAt) {
+      throw unauthorized('This sign-in has expired. Enter your password again.');
+    }
+    if (isExpired(challenge.expiresAt)) {
+      throw gone('This sign-in has expired. Enter your password again.');
+    }
+    if (challenge.resends >= env.OTP_MAX_RESENDS) {
+      throw tooManyRequests('You have requested too many codes. Enter your password again in a few minutes.');
+    }
+    if (Date.now() - new Date(challenge.lastSentAt).getTime() < env.OTP_RESEND_COOLDOWN_SECONDS * 1000) {
+      throw tooManyRequests(`Wait ${env.OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another code.`);
+    }
+
+    const otp = generateOtp();
+    await loginChallengeRepository.refresh(challenge.id, hashOtp(challenge.id, otp), msFromNow(env.otpTtlMs));
+    await emailService.sendOtp(challenge.email, 'sign-in', otp);
   },
 
   async loadUser(role: Role, id: string): Promise<AuthUser | null> {

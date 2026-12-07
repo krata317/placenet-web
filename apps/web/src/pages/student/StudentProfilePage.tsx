@@ -9,13 +9,11 @@ import { Segmented } from '@/components/ui/segmented';
 import { PersonalDetailsForm } from '@/components/student/PersonalDetailsForm';
 import { EducationForm } from '@/components/student/EducationForm';
 import { SkillsForm } from '@/components/student/SkillsForm';
-import { ExperienceSection } from '@/components/student/ExperienceSection';
 
 const tabs = [
   { value: 'personal', label: 'Personal' },
   { value: 'academics', label: 'Academics' },
   { value: 'skills', label: 'Skills' },
-  { value: 'experience', label: 'Experience' },
 ] as const;
 
 type TabValue = (typeof tabs)[number]['value'];
@@ -88,7 +86,7 @@ export const StudentProfilePage = () => {
           <CardHeader>
             <CardTitle>Skills</CardTitle>
             <p className="text-[13px] text-muted-foreground">
-              Pick from your institute's list so your profile lines up with how recruiters search.
+              Pick from the global catalogue so your profile lines up with the skills recruiters ask for.
             </p>
           </CardHeader>
           <CardContent>
@@ -97,17 +95,6 @@ export const StudentProfilePage = () => {
         </Card>
       ) : null}
 
-      {tab === 'experience' ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Experience</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Internships, projects and part-time work.</p>
-          </CardHeader>
-          <CardContent>
-            <ExperienceSection profile={data} />
-          </CardContent>
-        </Card>
-      ) : null}
     </div>
   );
 };

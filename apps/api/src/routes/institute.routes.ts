@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  blacklistSchema,
   courseCreateSchema,
   courseUpdateSchema,
   dispatchSchema,
@@ -191,6 +192,35 @@ instituteRouter.post(
   }),
 );
 
+/**
+ * Bars a student from shortlists for a period, optionally emailing them. The
+ * account stays usable: only eligibility is affected.
+ */
+instituteRouter.post(
+  '/students/:id/blacklist',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    const body = parseBody(blacklistSchema, req.body);
+    res.json(
+      await instituteAdminService.blacklistStudent(currentInstituteId(req), id, currentUser(req).id, {
+        days: body.days ?? null,
+        until: body.until ?? null,
+        notify: body.notify ?? false,
+        reason: body.reason ?? null,
+      }),
+    );
+  }),
+);
+
+/** Lifts a blacklist early. */
+instituteRouter.delete(
+  '/students/:id/blacklist',
+  asyncHandler(async (req, res) => {
+    const { id } = parseBody(idParams, req.params);
+    res.json(await instituteAdminService.liftBlacklist(currentInstituteId(req), id));
+  }),
+);
+
 /** Cancels a student's scheduled removal. */
 instituteRouter.post(
   '/students/:id/restore',
@@ -210,6 +240,14 @@ instituteRouter.get(
   asyncHandler(async (req, res) => {
     const query = parseQuery(z.object({ q: z.string().trim().max(120).default('') }), req.query);
     res.json({ items: await onboardingService.list(currentInstituteId(req), query.q) });
+  }),
+);
+
+/** Forgets every decided join request. Only the latest few are ever kept. */
+instituteRouter.delete(
+  '/onboarding/history',
+  asyncHandler(async (req, res) => {
+    res.json({ removed: await onboardingService.clearHistory(currentInstituteId(req)) });
   }),
 );
 

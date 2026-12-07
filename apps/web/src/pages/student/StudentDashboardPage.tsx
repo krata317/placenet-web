@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Briefcase, GraduationCap, MapPin, MessageSquare, Sparkle, UserRound } from 'lucide-react';
+import { ArrowRight, GraduationCap, MapPin, MessageSquare, Sparkle, UserRound } from 'lucide-react';
 import type { StudentDashboard, StudentRequest } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { dashboardQueryKey } from '@/hooks/useStudent';
@@ -8,7 +8,7 @@ import { useCurrentUser } from '@/hooks/useAuth';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui/feedback';
+import { Alert, EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui/feedback';
 import { Stat } from '@/components/ui/stat';
 import { cn, formatDate, scoreText, statusLabel, statusTone } from '@/lib/utils';
 
@@ -33,10 +33,25 @@ export const StudentDashboardPage = () => {
   const class12 = data.profile.education.find((item) => item.level === 'CLASS_12');
   const firstName = data.profile.fullName.split(' ')[0];
   const skillCount = data.profile.skills.length;
-  const experienceCount = data.profile.experiences.length;
 
   return (
     <div className="space-y-6">
+      {data.profile.blacklist ? (
+        <Alert tone="warning" title="Shortlisting is paused">
+          Your placement cell has paused shortlisting for you until{' '}
+          {new Date(data.profile.blacklist.until).toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+            timeZone: 'UTC',
+          })}
+          . You can still keep your profile up to date.
+          {data.profile.blacklist.reason ? (
+            <span className="mt-1 block">Note: {data.profile.blacklist.reason}</span>
+          ) : null}
+        </Alert>
+      ) : null}
+
       <PageHeader
         title={`Good to see you, ${firstName}`}
         description={user?.institute?.name ?? 'Your placement workspace'}
@@ -160,12 +175,11 @@ export const StudentDashboardPage = () => {
 
             <div className="flex items-start gap-3">
               <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <Briefcase className="h-4 w-4" strokeWidth={1.9} />
+                <Sparkle className="h-4 w-4" strokeWidth={1.9} />
               </span>
               <div className="text-[13px]">
                 <p className="font-medium text-foreground">
-                  {skillCount} {skillCount === 1 ? 'skill' : 'skills'} · {experienceCount}{' '}
-                  {experienceCount === 1 ? 'experience' : 'experiences'}
+                  {skillCount} {skillCount === 1 ? 'skill' : 'skills'}
                 </p>
                 <p className="text-muted-foreground">
                   Backlogs:{' '}

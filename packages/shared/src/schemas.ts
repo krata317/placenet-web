@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { JobCriteria } from './types';
+import { BLACKLIST_MAX_DAYS } from './constants';
 
 export const CURRENT_YEAR = new Date().getFullYear();
 export const MIN_YEAR = 1950;
@@ -97,6 +98,26 @@ export const loginSchema = z.object({
   // "Remember me": a longer idle window (SESSION_REMEMBER_DAYS instead of
   // SESSION_TTL_MINUTES). Both windows slide while the app is in use.
   rememberMe: z.boolean().optional(),
+});
+
+/** The second step of a two-factor sign-in. */
+export const loginChallengeSchema = z.object({
+  challengeId: z.string({ required_error: 'This sign-in has expired. Enter your password again.' }).trim().min(1, 'This sign-in has expired. Enter your password again.'),
+  code: z
+    .string({ required_error: 'Enter the 6-digit code' })
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit code from the email'),
+  // Carried from the first step so "keep me signed in" survives the code.
+  rememberMe: z.boolean().optional(),
+});
+
+export const loginResendSchema = z.object({
+  challengeId: z.string().trim().min(1, 'This sign-in has expired. Enter your password again.'),
+});
+
+/** The two-factor switch on the settings page. */
+export const twoFactorToggleSchema = z.object({
+  enabled: z.boolean({ required_error: 'Choose whether to require a code' }),
 });
 
 export const usernameSchema = z
@@ -351,10 +372,15 @@ export const instituteSetupSchema = z
     }
   });
 
+/**
+ * The recruiter's first sign-in. The placement cell has to be able to reach a
+ * person, so the contact name and phone are required here and can be changed
+ * later from the company profile.
+ */
 export const recruiterSetupSchema = z.object({
   username: usernameSchema,
-  contactPersonName: optionalText('Contact person', 120),
-  contactPhone: optionalText('Contact phone', 30),
+  contactPersonName: requiredText('Contact person', 120),
+  contactPhone: requiredText('Contact phone', 30),
   description: optionalText('Company description', 2000),
 });
 
@@ -386,34 +412,48 @@ export const studentSetupSchema = z
     }
   });
 
-/** `YYYY-MM` with a real calendar month. */
-const monthString = (label: string) =>
-  z
-    .string({ required_error: `${label} is required` })
-    .trim()
-    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use the format YYYY-MM with a month between 01 and 12');
-
-export const experienceSchema = z
-  .object({
-    organization: requiredText('Organization', 160),
-    jobTitle: requiredText('Job title', 120),
-    startDate: monthString('Start date'),
-    endDate: z.preprocess(blankToNull, monthString('End date').nullable()),
-    isCurrent: z.boolean().default(false),
-    description: optionalText('Description', 2000),
-  })
-  .superRefine((data, ctx) => {
-    if (!data.isCurrent && !data.endDate) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endDate'], message: 'Provide an end date or mark the role as current' });
-    }
-    if (data.endDate && data.endDate < data.startDate) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endDate'], message: 'End date cannot be before the start date' });
-    }
-  });
-
 export const skillSelectionSchema = z.object({
   skillIds: z.array(z.string().min(1)).max(60, 'Select at most 60 skills'),
 });
+
+/**
+ * The placement cell bars a student from shortlists for a number of days or
+ * until a chosen date — exactly one of the two. `notify` sends the student an
+ * email with the reason.
+ */
+export const blacklistSchema = z
+  .object({
+    days: nullableNumber(1, BLACKLIST_MAX_DAYS, 'Number of days'),
+    until: z.preprocess(
+      blankToNull,
+      z
+        .string()
+        .trim()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date the blacklist ends')
+        .nullable(),
+    ),
+    notify: z.boolean().default(false),
+    reason: optionalText('Note for the student', 1000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.days === null && data.until === null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['days'],
+        message: 'Enter a number of days or choose an end date',
+      });
+    }
+    if (data.days !== null && data.until !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['until'],
+        message: 'Use either a number of days or an end date, not both',
+      });
+    }
+    if (data.until !== null && data.until <= new Date().toISOString().slice(0, 10)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['until'], message: 'Choose a date in the future' });
+    }
+  });
 
 // ---------------------------------------------------------------------------
 // Hiring requests

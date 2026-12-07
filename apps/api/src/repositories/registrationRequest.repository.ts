@@ -1,6 +1,7 @@
 import { db, withTransaction } from '../db/pool';
 import { iso } from '../lib/rows';
 import { newId, nowIso } from '../lib/ids';
+import { HISTORY_PREVIEW_LIMIT, REGISTRATION_WINDOW_DAYS } from '@placenet/shared';
 import type { RegistrationRequestKind, RegistrationRequestStatus, RegistrationRequestSummary } from '@placenet/shared';
 
 /**
@@ -52,6 +53,7 @@ interface RequestQueryRow {
   decided_at: Date | null;
   created_at: Date;
   updated_at: Date;
+  expires_at?: Date;
   decided_by_name?: string | null;
 }
 
@@ -99,6 +101,7 @@ const toSummary = (row: RequestQueryRow): RegistrationRequestSummary => ({
   remarks: row.remarks ?? null,
   decidedAt: iso(row.decided_at),
   createdAt: iso(row.created_at) as string,
+  expiresAt: iso(row.expires_at ?? null) ?? '',
   decidedByName: row.decided_by_name ?? null,
 });
 
@@ -106,6 +109,7 @@ const SUMMARY_QUERY = `
   SELECT r.id, r.pending_key, r.kind, r.email, r.email_key, r.password_hash, r.description,
          r.institute_name, r.aishe_code, r.state, r.district, r.company_name, r.company_name_key, r.website,
          r.status, r.remarks, r.decided_by, r.decided_at, r.created_at, r.updated_at,
+         r.created_at + make_interval(days => ${REGISTRATION_WINDOW_DAYS}) AS expires_at,
          pa.full_name AS decided_by_name
     FROM registration_requests r
     LEFT JOIN placenet_admins pa ON pa.account_id = r.decided_by
@@ -161,17 +165,28 @@ export const registrationRequestRepository = {
     return row ? toRow(row) : null;
   },
 
+  /**
+   * Everything still waiting, plus only the latest few that were decided.
+   * Approved rows duplicate an account and rejected ones were explained by
+   * email, so older decisions are neither shown nor kept.
+   */
   async list(filters: {
     status: RegistrationRequestStatus | null;
     kind: RegistrationRequestKind | null;
+    decidedLimit?: number;
   }): Promise<RegistrationRequestSummary[]> {
     const rows = await db.query<RequestQueryRow>(
       `${SUMMARY_QUERY}
         WHERE ($1::text IS NULL OR r.status = $1)
           AND ($2::text IS NULL OR r.kind = $2)
-        ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC
-        LIMIT 300`,
-      [filters.status, filters.kind],
+          AND (r.status = 'PENDING' OR r.id IN (
+            SELECT id FROM registration_requests
+             WHERE status <> 'PENDING'
+             ORDER BY created_at DESC
+             LIMIT $3
+          ))
+        ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC`,
+      [filters.status, filters.kind, filters.decidedLimit ?? HISTORY_PREVIEW_LIMIT],
     );
     return rows.map(toSummary);
   },
@@ -304,6 +319,45 @@ export const registrationRequestRepository = {
         name: request.kind === 'INSTITUTE' ? request.institute_name ?? 'your institute' : request.company_name ?? 'your company',
       } as const;
     });
+  },
+
+  /**
+   * Rejects every application nobody answered within the window. The email and
+   * the institute/company key are released, so a fresh application is possible.
+   */
+  async expireDue(cutoff: string): Promise<{ email: string; kind: RegistrationRequestKind; name: string }[]> {
+    const rows = await db.query<{ email: string; kind: RegistrationRequestKind; institute_name: string | null; company_name: string | null }>(
+      `UPDATE registration_requests
+          SET status = 'REJECTED', remarks = $2, decided_at = $3, updated_at = $3, pending_key = NULL
+        WHERE status = 'PENDING' AND created_at <= $1
+        RETURNING email, kind, institute_name, company_name`,
+      [cutoff, 'Closed automatically: the request was not reviewed in time. You can apply again.', nowIso()],
+    );
+    return rows.map((row) => ({
+      email: row.email,
+      kind: row.kind,
+      name: (row.kind === 'INSTITUTE' ? row.institute_name : row.company_name) ?? 'your request',
+    }));
+  },
+
+  /** Keeps the latest few decided applications, drops the rest. */
+  async pruneDecided(keep = HISTORY_PREVIEW_LIMIT): Promise<number> {
+    return db.execute(
+      `DELETE FROM registration_requests
+        WHERE status <> 'PENDING'
+          AND id NOT IN (
+            SELECT id FROM registration_requests
+             WHERE status <> 'PENDING'
+             ORDER BY created_at DESC
+             LIMIT $1
+          )`,
+      [keep],
+    );
+  },
+
+  /** The platform administrator's "Clear" button. */
+  async clearDecided(): Promise<number> {
+    return db.execute("DELETE FROM registration_requests WHERE status <> 'PENDING'");
   },
 
   async countPending(): Promise<number> {

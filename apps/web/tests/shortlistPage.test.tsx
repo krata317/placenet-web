@@ -28,6 +28,7 @@ const candidate = (overrides: Partial<ShortlistCandidate> = {}): ShortlistCandid
   },
   class10Percentage: 88,
   class12Percentage: 84,
+  blacklistedUntil: null,
   matchedSkills: 2,
   totalSkills: 3,
   shortlisted: false,

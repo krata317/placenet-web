@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Building2, ShieldAlert, Trash2 } from 'lucide-react';
-import type { BannedEmail, InstituteSettings } from '@placenet/shared';
+import type { BannedEmail, InstituteSettings, TwoFactorSetting } from '@placenet/shared';
 import { Alert, LoadingState, PageHeader, Spinner } from '@/components/ui/feedback';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -81,6 +81,8 @@ export const SettingsPage = () => {
   const navigate = useNavigate();
 
   const isInstituteAdmin = user?.role === 'INSTITUTE_ADMIN';
+  // Students sign in with a password only; the platform administrator may opt in.
+  const canUseTwoFactor = Boolean(user && user.role !== 'STUDENT');
 
   const notifications = useQuery({
     queryKey: ['settings', 'notifications'],
@@ -92,6 +94,21 @@ export const SettingsPage = () => {
     queryKey: ['institute', 'settings'],
     queryFn: () => api.get<InstituteSettings>('/institute/settings'),
     enabled: isInstituteAdmin,
+  });
+
+  const security = useQuery({
+    queryKey: ['settings', 'security'],
+    queryFn: () => api.get<TwoFactorSetting>('/settings/security'),
+    enabled: canUseTwoFactor,
+  });
+
+  const toggleTwoFactor = useMutation({
+    mutationFn: (enabled: boolean) =>
+      api.patch<TwoFactorSetting>('/settings/security', { enabled }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['settings', 'security'] });
+      queryClient.invalidateQueries({ queryKey: meQueryKey });
+    },
   });
 
   const bans = useQuery({
@@ -231,6 +248,47 @@ export const SettingsPage = () => {
           {toggleNotifications.isError ? <Alert tone="error">{errorMessage(toggleNotifications.error)}</Alert> : null}
         </CardContent>
       </Card>
+
+      {canUseTwoFactor ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Two-factor authentication</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-[13px] font-medium text-foreground">Email me a code when I sign in</p>
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  After your password, we send a six-digit code to {user.email}. Without the code, nobody can finish
+                  signing in — even with the right password.
+                </p>
+              </div>
+              <Switch
+                checked={security.data?.twoFactorEnabled ?? false}
+                onChange={(next) => toggleTwoFactor.mutate(next)}
+                disabled={toggleTwoFactor.isPending || security.isLoading || security.data?.available === false}
+                label="Require an emailed code at sign-in"
+              />
+            </div>
+
+            {security.data?.available === false ? (
+              <Alert tone="warning">
+                This server cannot send email, so a code could never reach you. Ask the platform administrator to
+                configure mail before turning this on.
+              </Alert>
+            ) : null}
+
+            {toggleTwoFactor.isError ? <Alert tone="error">{errorMessage(toggleTwoFactor.error)}</Alert> : null}
+            {toggleTwoFactor.isSuccess ? (
+              <Alert tone="success">
+                {toggleTwoFactor.data.twoFactorEnabled
+                  ? 'Two-factor authentication is on. Your next sign-in will ask for a code.'
+                  : 'Two-factor authentication is off.'}
+              </Alert>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {isInstituteAdmin ? (
         <Card>

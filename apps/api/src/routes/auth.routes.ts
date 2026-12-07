@@ -2,7 +2,14 @@ import { Router } from 'express';
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { AuthUser } from '@placenet/shared';
-import { loginSchema, passwordResetCompleteSchema, passwordResetRequestSchema, studentOnboardingSchema } from '@placenet/shared';
+import {
+  loginChallengeSchema,
+  loginResendSchema,
+  loginSchema,
+  passwordResetCompleteSchema,
+  passwordResetRequestSchema,
+  studentOnboardingSchema,
+} from '@placenet/shared';
 import { authService } from '../services/auth.service';
 import { asyncHandler, parseBody } from '../lib/validation';
 import { loginLimiter, registerLimiter, verificationLimiter } from '../middleware/rateLimit';
@@ -59,9 +66,52 @@ authRouter.post(
   loginLimiter,
   asyncHandler(async (req, res) => {
     const body = parseBody(loginSchema, req.body);
-    const user = await authService.login({ identifier: body.identifier, password: body.password, role: body.role });
+    const result = await authService.login({ identifier: body.identifier, password: body.password, role: body.role });
+
+    // A two-factor account stops here: no session exists until the code lands.
+    if (result.status === 'OTP_REQUIRED') {
+      res.json({
+        status: 'OTP_REQUIRED',
+        challengeId: result.challengeId,
+        email: result.email,
+        expiresAt: result.expiresAt,
+      });
+      return;
+    }
+
+    await establishSession(req, result.user, body.rememberMe ?? false);
+    res.json({
+      status: 'OK',
+      user: result.user,
+      session: { expiresAt: req.session.expiresAt, rememberMe: body.rememberMe ?? false },
+    });
+  }),
+);
+
+/** The second step of a two-factor sign-in. */
+authRouter.post(
+  '/login/verify',
+  verificationLimiter,
+  asyncHandler(async (req, res) => {
+    const body = parseBody(loginChallengeSchema, req.body);
+    const user = await authService.verifyLoginOtp(body.challengeId, body.code);
     await establishSession(req, user, body.rememberMe ?? false);
-    res.json({ user, session: { expiresAt: req.session.expiresAt, rememberMe: body.rememberMe ?? false } });
+    res.json({
+      status: 'OK',
+      user,
+      session: { expiresAt: req.session.expiresAt, rememberMe: body.rememberMe ?? false },
+    });
+  }),
+);
+
+/** A fresh code for the same challenge, subject to the resend cooldown. */
+authRouter.post(
+  '/login/resend',
+  verificationLimiter,
+  asyncHandler(async (req, res) => {
+    const body = parseBody(loginResendSchema, req.body);
+    await authService.resendLoginOtp(body.challengeId);
+    res.json({ ok: true });
   }),
 );
 

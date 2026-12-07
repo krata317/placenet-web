@@ -3,7 +3,6 @@ import {
   class10Schema,
   dispatchSchema,
   emailSchema,
-  experienceSchema,
   httpUrlSchema,
   jobCriteriaSchema,
   passwordSchema,
@@ -143,32 +142,6 @@ describe('class10Schema', () => {
 
   it('rejects a percentage above 100', () => {
     expect(class10Schema.safeParse({ board: 'CBSE', passingYear: 2018, scoreValue: 101 }).success).toBe(false);
-  });
-});
-
-describe('experienceSchema', () => {
-  const base = { organization: 'Acme', jobTitle: 'Intern', startDate: '2023-01' };
-
-  it('requires an end date when the role is not current', () => {
-    const result = experienceSchema.safeParse({ ...base, endDate: null, isCurrent: false });
-
-    expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('endDate');
-  });
-
-  it('accepts an open-ended role when marked as current', () => {
-    expect(experienceSchema.safeParse({ ...base, endDate: null, isCurrent: true }).success).toBe(true);
-  });
-
-  it('rejects an end date earlier than the start date', () => {
-    const result = experienceSchema.safeParse({ ...base, endDate: '2022-12', isCurrent: false });
-
-    expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('endDate');
-  });
-
-  it('rejects a malformed month', () => {
-    expect(experienceSchema.safeParse({ ...base, startDate: '2023-13', endDate: '2023-14', isCurrent: false }).success).toBe(false);
   });
 });
 

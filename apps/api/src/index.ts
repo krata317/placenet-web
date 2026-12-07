@@ -2,10 +2,12 @@ import { createApp } from './app';
 import { env } from './config/env';
 import { closePool, verifyConnectivity } from './db/pool';
 import { sessionRepository } from './repositories/session.repository';
-import { registrationRepository } from './repositories/registration.repository';
+import { passwordResetRepository, registrationRepository } from './repositories/registration.repository';
 import { onboardingRepository } from './repositories/onboarding.repository';
+import { loginChallengeRepository } from './repositories/loginChallenge.repository';
 import { onboardingService } from './services/onboarding.service';
 import { accountDeletionService } from './services/accountDeletion.service';
+import { adminService } from './services/admin.service';
 import { ensurePlacenetAdmin } from './services/bootstrap.service';
 import { pruneRateLimits } from './middleware/rateLimitStore';
 import { announcementService } from './services/announcement.service';
@@ -15,8 +17,8 @@ import { logger } from './lib/logger';
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 /** Abandoned registrations are kept this long before housekeeping removes them. */
 const PENDING_REGISTRATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-/** Decided join requests are kept this long, then removed. */
-const ONBOARDING_RETENTION_DAYS = 45;
+/** A reset link is useless this long after it expired. */
+const PASSWORD_RESET_RETENTION_DAYS = 7;
 
 async function main(): Promise<void> {
   logEmailConfiguration();
@@ -78,12 +80,26 @@ async function main(): Promise<void> {
         if (count > 0) logger.info(`Closed ${count} expired onboarding request(s)`);
       })
       .catch((error: unknown) => logger.warn('Onboarding expiry failed', { reason: String(error) }));
+    // Only the newest few decisions of each institute are kept; the rest go.
     onboardingRepository
-      .deleteDecidedBefore(new Date(Date.now() - ONBOARDING_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString())
+      .pruneDecidedAll()
       .then((count) => {
-        if (count > 0) logger.info(`Removed ${count} decided onboarding request(s)`);
+        if (count > 0) logger.info(`Removed ${count} old join request(s)`);
       })
-      .catch((error: unknown) => logger.warn('Onboarding retention cleanup failed', { reason: String(error) }));
+      .catch((error: unknown) => logger.warn('Join request cleanup failed', { reason: String(error) }));
+    // Applications nobody answered are rejected, which frees the address.
+    adminService
+      .expireDue()
+      .then((count) => {
+        if (count > 0) logger.info(`Closed ${count} unanswered registration request(s)`);
+      })
+      .catch((error: unknown) => logger.warn('Registration expiry failed', { reason: String(error) }));
+    loginChallengeRepository
+      .prune(now)
+      .catch((error: unknown) => logger.warn('Sign-in challenge cleanup failed', { reason: String(error) }));
+    passwordResetRepository
+      .prune(new Date(Date.now() - PASSWORD_RESET_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString())
+      .catch((error: unknown) => logger.warn('Password reset cleanup failed', { reason: String(error) }));
     // Closed conversations are deleted for good after the retention window.
     announcementService
       .purgeExpired()

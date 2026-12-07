@@ -101,7 +101,7 @@ export const InstituteStudentsPage = () => {
                       </div>
                       <p className="text-[12px] text-muted-foreground">{student.email}</p>
                     </TD>
-                    <TD className="font-mono text-[13px]">{student.rollNumber}</TD>
+                    <TD className="text-[13px]">{student.rollNumber}</TD>
                     <TD>
                       {student.courseName ? (
                         <p>{student.courseName}</p>

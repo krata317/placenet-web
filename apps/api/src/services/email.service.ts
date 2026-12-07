@@ -17,8 +17,10 @@ import {
 
   requestStatusRecruiterEmail,
   registrationDecisionEmail,
+  registrationExpiredEmail,
   registrationReceivedEmail,
   shortlistStudentEmail,
+  studentBlacklistedEmail,
   studentRemovalConfirmedEmail,
   studentRemovalScheduledEmail,
   type RenderedEmail,
@@ -93,6 +95,38 @@ export const emailService = {
         link: `${env.appBaseUrl}/admin/requests`,
       }),
     );
+  },
+
+  /** A registration request nobody answered in time. */
+  async sendRegistrationExpired(params: {
+    to: string;
+    name: string;
+    kind: 'INSTITUTE' | 'RECRUITER';
+    days: number;
+  }): Promise<void> {
+    await deliver(
+      params.to,
+      registrationExpiredEmail({
+        name: params.name,
+        kind: params.kind,
+        days: params.days,
+        registerUrl: `${env.appBaseUrl}/register/${params.kind === 'INSTITUTE' ? 'institute' : 'recruiter'}`,
+      }),
+    );
+  },
+
+  /**
+   * The placement cell paused this student's shortlisting. Always sent when the
+   * institute ticks "inform the student": it is account status, not marketing.
+   */
+  async sendStudentBlacklisted(params: {
+    to: string;
+    studentName: string;
+    instituteName: string;
+    until: string;
+    reason: string | null;
+  }): Promise<void> {
+    await deliver(params.to, studentBlacklistedEmail(params));
   },
 
   async sendPasswordReset(to: string, link: string): Promise<void> {

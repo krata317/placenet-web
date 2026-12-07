@@ -74,10 +74,14 @@ export async function completeInstituteSetup(input: {
   invalidateUser('INSTITUTE_ADMIN', input.adminId);
 }
 
-/** The recruiter's first sign-in: a username, plus optional contact details. */
+/**
+ * The recruiter's first sign-in: a username and the person the placement cell
+ * should call. Both contact fields are required here; they can be corrected
+ * later from the company profile.
+ */
 export async function completeRecruiterSetup(
   recruiterId: string,
-  input: { username: string; contactPersonName: string | null; contactPhone: string | null; description: string | null },
+  input: { username: string; contactPersonName: string; contactPhone: string; description: string | null },
 ): Promise<void> {
   const account = await accountRepository.findById('RECRUITER', recruiterId);
   if (!account) throw notFound("We couldn't find that account.");

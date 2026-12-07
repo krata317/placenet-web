@@ -20,7 +20,8 @@ type SetupValues = {
 
 /**
  * The recruiter's first sign-in. The username is required so the account can be
- * signed into by name next time; the contact details are optional.
+ * signed into by name next time, and the contact details are required because a
+ * placement cell has to be able to reach a person.
  */
 export const RecruiterSetupPage = () => {
   const navigate = useNavigate();
@@ -45,8 +46,8 @@ export const RecruiterSetupPage = () => {
     mutationFn: (values: SetupValues) =>
       api.post('/recruiter/setup', {
         username: values.username,
-        contactPersonName: values.contactPersonName ? values.contactPersonName : null,
-        contactPhone: values.contactPhone ? values.contactPhone : null,
+        contactPersonName: values.contactPersonName,
+        contactPhone: values.contactPhone,
         description: values.description ? values.description : null,
       }),
     onSuccess: async () => {
@@ -80,10 +81,16 @@ export const RecruiterSetupPage = () => {
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Contact person" htmlFor="contactPersonName" error={errors.contactPersonName?.message}>
+          <Field
+            label="Contact person"
+            htmlFor="contactPersonName"
+            error={errors.contactPersonName?.message}
+            hint="The person a placement cell should ask for."
+            required
+          >
             <Input id="contactPersonName" autoComplete="name" {...register('contactPersonName')} />
           </Field>
-          <Field label="Contact phone" htmlFor="contactPhone" error={errors.contactPhone?.message}>
+          <Field label="Contact phone" htmlFor="contactPhone" error={errors.contactPhone?.message} required>
             <Input id="contactPhone" inputMode="tel" {...register('contactPhone')} />
           </Field>
         </div>

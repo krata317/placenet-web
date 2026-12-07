@@ -81,15 +81,6 @@ const educationProps = (
   };
 };
 
-const experienceProps = (payload: Record<string, unknown>): Record<string, unknown> => ({
-  organization: payload.organization,
-  jobTitle: payload.jobTitle,
-  startDate: payload.startDate,
-  endDate: payload.isCurrent ? null : payload.endDate,
-  isCurrent: payload.isCurrent,
-  description: payload.description,
-});
-
 export const calculateCompletion = (profile: StudentProfile): ProfileCompletion => {
   const has = (value: unknown): boolean => value !== null && value !== undefined && value !== '';
   const levels = new Set(profile.education.map((item) => item.level));
@@ -234,28 +225,6 @@ export const studentService = {
   async deleteEducation(studentId: string, instituteId: string, level: EducationLevel): Promise<StudentProfile> {
     const removed = await studentRepository.deleteEducation(studentId, instituteId, level);
     if (!removed) throw notFound("We couldn't find that record.");
-    return this.getProfile(studentId, instituteId);
-  },
-
-  async addExperience(studentId: string, instituteId: string, payload: Record<string, unknown>): Promise<StudentProfile> {
-    await studentRepository.addExperience(studentId, instituteId, experienceProps(payload));
-    return this.getProfile(studentId, instituteId);
-  },
-
-  async updateExperience(
-    studentId: string,
-    instituteId: string,
-    experienceId: string,
-    payload: Record<string, unknown>,
-  ): Promise<StudentProfile> {
-    const updated = await studentRepository.updateExperience(studentId, instituteId, experienceId, experienceProps(payload));
-    if (!updated) throw notFound("We couldn't find that experience.");
-    return this.getProfile(studentId, instituteId);
-  },
-
-  async deleteExperience(studentId: string, instituteId: string, experienceId: string): Promise<StudentProfile> {
-    const removed = await studentRepository.deleteExperience(studentId, instituteId, experienceId);
-    if (!removed) throw notFound("We couldn't find that experience.");
     return this.getProfile(studentId, instituteId);
   },
 

@@ -1,11 +1,14 @@
 import { Router } from 'express';
-import { deleteAccountSchema, notificationPreferenceSchema } from '@placenet/shared';
+import { deleteAccountSchema, notificationPreferenceSchema, twoFactorToggleSchema } from '@placenet/shared';
 import { accountRepository } from '../repositories/account.repository';
 import { accountDeletionService } from '../services/accountDeletion.service';
 import { asyncHandler, parseBody } from '../lib/validation';
 import { currentUser, requireAuth } from '../middleware/auth';
 import { verificationLimiter } from '../middleware/rateLimit';
-import { notFound } from '../lib/errors';
+import { badRequest, forbidden, notFound } from '../lib/errors';
+import { loginChallengeRepository } from '../repositories/loginChallenge.repository';
+import { invalidateUser } from '../lib/userCache';
+import { emailService } from '../services/email.service';
 import { env } from '../config/env';
 
 export const settingsRouter = Router();
@@ -31,6 +34,48 @@ settingsRouter.patch(
     const updated = await accountRepository.setEmailNotifications(user.role, user.id, body.emailNotifications);
     if (!updated) throw notFound("We couldn't find that account.");
     res.json({ emailNotifications: body.emailNotifications });
+  }),
+);
+
+/**
+ * The email second factor. Only recruiters, institute administrators and the
+ * platform administrator may use it, and it needs a working mail transport.
+ */
+settingsRouter.get(
+  '/security',
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const account = await accountRepository.findById(user.role, user.id);
+    if (!account) throw notFound("We couldn't find that account.");
+    res.json({
+      twoFactorEnabled: account.twoFactorEnabled,
+      available: user.role !== 'STUDENT' && emailService.isConfigured(),
+    });
+  }),
+);
+
+settingsRouter.patch(
+  '/security',
+  asyncHandler(async (req, res) => {
+    const body = parseBody(twoFactorToggleSchema, req.body);
+    const user = currentUser(req);
+
+    if (user.role === 'STUDENT') {
+      throw forbidden('Two-factor authentication is not available for student accounts.');
+    }
+    if (body.enabled && !emailService.isConfigured()) {
+      throw badRequest('This server cannot send email, so a code could never be delivered. Ask the platform administrator to configure mail first.');
+    }
+
+    const updated = await accountRepository.setTwoFactor(user.role, user.id, body.enabled);
+    if (!updated) throw notFound("We couldn't find that account.");
+
+    // Turning it off drops any code that is still waiting to be used.
+    if (!body.enabled) await loginChallengeRepository.deleteForAccount(user.id);
+    // The cached session copy carries the flag, so it has to be rebuilt.
+    invalidateUser(user.role, user.id);
+
+    res.json({ twoFactorEnabled: body.enabled, available: emailService.isConfigured() });
   }),
 );
 

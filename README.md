@@ -22,10 +22,10 @@ Nothing reaches a student until the placement team confirms it.
 ## Built for three sides of the table
 
 ### Students
-One profile for academics, skills and experience. Students pick their institute
-and send a join request; the placement team approves it before the account
-opens. They see live feedback on what is missing, and every request they are
-shortlisted for appears in their Requests tab with the placement cell's
+One profile for academics and skills. Students pick their institute and send a
+join request; the placement team approves it before the account opens. They see
+live feedback on what is missing, and every request they are shortlisted for
+appears in their Requests tab with the job details and the placement cell's
 announcements.
 
 ### Recruiters
@@ -35,8 +35,9 @@ shortlist in a conversation with the placement cell.
 
 ### Institutes
 A placement workspace with a verified institute profile, a join-request queue, a
-shared student directory ordered by registration number, a course catalogue and
-a complete record of every decision.
+shared student directory ordered by registration number, a course catalogue,
+blacklisting for students who should sit a season out, and a complete record of
+every decision.
 
 ## How a round works
 

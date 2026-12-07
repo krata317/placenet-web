@@ -170,7 +170,6 @@ export const StudentRegisterPage = () => {
               id="rollNumber"
               autoComplete="off"
               spellCheck={false}
-              className="font-mono tracking-wide"
               {...register('rollNumber')}
             />
           </Field>

@@ -1,3 +1,4 @@
+import { REGISTRATION_WINDOW_DAYS } from '@placenet/shared';
 import type { AdminInstituteRow, AdminRecruiterRow, AdminStats, RegistrationRequestKind, RegistrationRequestSummary, RegistrationRequestStatus } from '@placenet/shared';
 import { adminRepository } from '../repositories/admin.repository';
 import { registrationRequestRepository } from '../repositories/registrationRequest.repository';
@@ -20,6 +21,42 @@ export const adminService = {
 
   async listRequests(filters: { status: RegistrationRequestStatus | null; kind: RegistrationRequestKind | null }): Promise<RegistrationRequestSummary[]> {
     return registrationRequestRepository.list(filters);
+  },
+
+  /**
+   * The "Clear" button next to decided applications. An approved request
+   * duplicates the account it created, and a rejected one was explained by
+   * email, so nothing is lost by dropping them.
+   */
+  async clearHistory(): Promise<number> {
+    return registrationRequestRepository.clearDecided();
+  },
+
+  /**
+   * Applications nobody answered are rejected automatically after the window,
+   * which frees the address for a fresh one. Called by the housekeeping loop.
+   */
+  async expireDue(): Promise<number> {
+    const cutoff = new Date(Date.now() - REGISTRATION_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const expired = await registrationRequestRepository.expireDue(cutoff);
+
+    for (const request of expired) {
+      await emailService
+        .sendRegistrationExpired({
+          to: request.email,
+          name: request.name,
+          kind: request.kind,
+          days: REGISTRATION_WINDOW_DAYS,
+        })
+        .catch((error: unknown) =>
+          logger.warn('Registration expiry email failed', {
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+    }
+
+    if (expired.length > 0) await registrationRequestRepository.pruneDecided();
+    return expired.length;
   },
 
   /**
@@ -61,6 +98,7 @@ export const adminService = {
           }),
         );
 
+      await registrationRequestRepository.pruneDecided();
       return this.summaryFor(requestId);
     }
 
@@ -80,6 +118,7 @@ export const adminService = {
         }),
       );
 
+    await registrationRequestRepository.pruneDecided();
     return this.summaryFor(requestId);
   },
 
