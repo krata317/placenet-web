@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { DELETED_ACCOUNT_NOTICE } from '@placenet/shared';
+import { DELETED_ACCOUNT_NOTICE, emptyCriteria } from '@placenet/shared';
 
 /**
  * Historical records must say the account is gone, in the same words everywhere.
@@ -69,7 +69,18 @@ describe('deleted account notices', () => {
           reviewNote: null,
           createdAt: '2026-10-01T00:00:00.000Z',
           updatedAt: '2026-10-01T00:00:00.000Z',
-          roles: [],
+          description: 'Build services',
+          location: null,
+          employmentType: null,
+          registrationUrl: 'https://example.test/apply',
+          criteria: emptyCriteria(),
+          skills: [],
+          closedAt: null,
+          closureRequestedBy: null,
+          closureRequestedAt: null,
+          shortlistCount: 0,
+          dispatchedAt: null,
+          channels: [],
         },
       ],
     });

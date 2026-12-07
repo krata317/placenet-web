@@ -115,16 +115,16 @@ CREATE TABLE courses (
   UNIQUE (institute_id, name_key)
 );
 
+-- One catalogue for the whole platform. Institutes no longer define skills;
+-- students and recruiters both pick from this list.
 CREATE TABLE skills (
-  id           text PRIMARY KEY,
-  institute_id text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
-  name         text NOT NULL,
-  name_key     text NOT NULL,
-  active       boolean NOT NULL DEFAULT true,
-  created_at   timestamptz NOT NULL,
-  updated_at   timestamptz NOT NULL,
-  UNIQUE (institute_id, name_key)
+  id         text PRIMARY KEY,
+  name       text NOT NULL,
+  name_key   text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL
 );
+
+CREATE INDEX skills_name_idx ON skills (name);
 
 CREATE TABLE educations (
   id              text PRIMARY KEY,
@@ -174,39 +174,39 @@ CREATE TABLE hiring_requests (
   recruiter_id            text NOT NULL REFERENCES recruiters (id) ON DELETE CASCADE,
   institute_id            text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
   title                   text NOT NULL,
+  description             text NOT NULL,
+  location                text,
+  employment_type         text,
+  registration_url        text NOT NULL,
   assessment_instructions text,
-  status                  text NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED')),
+  criteria                jsonb NOT NULL,
+  status                  text NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED', 'CLOSED')),
   submitted_at            timestamptz,
   reviewed_at             timestamptz,
   review_note             text,
   reviewed_by_admin_id    text,
+  closed_at               timestamptz,
+  -- Set while one side has asked to close and the other has not answered.
+  closure_requested_by    text CHECK (closure_requested_by IN ('RECRUITER', 'INSTITUTE')),
+  closure_requested_at    timestamptz,
+  shortlist_dispatched_at timestamptz,
   created_at              timestamptz NOT NULL,
   updated_at              timestamptz NOT NULL
 );
 
 CREATE INDEX requests_institute_idx ON hiring_requests (institute_id, status);
 CREATE INDEX requests_recruiter_idx ON hiring_requests (recruiter_id, status);
+CREATE INDEX requests_criteria_idx ON hiring_requests USING gin (criteria jsonb_path_ops);
 
-CREATE TABLE job_roles (
-  id              text PRIMARY KEY,
-  request_id      text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
-  institute_id    text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
-  title           text NOT NULL,
-  description     text NOT NULL,
-  location        text,
-  employment_type text,
-  registration_url text NOT NULL,
-  criteria        jsonb NOT NULL,
-  status          text NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CHANGES_REQUESTED')),
-  shortlist_status text NOT NULL DEFAULT 'NONE' CHECK (shortlist_status IN ('NONE', 'DRAFT', 'DISPATCHED')),
-  dispatched_at   timestamptz,
-  created_at      timestamptz NOT NULL,
-  updated_at      timestamptz NOT NULL
+-- The skills a request asks for. They never filter the shortlist; they are the
+-- yardstick for the student's own "compare skills" view.
+CREATE TABLE request_skills (
+  request_id text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
+  skill_id   text NOT NULL REFERENCES skills (id) ON DELETE CASCADE,
+  PRIMARY KEY (request_id, skill_id)
 );
 
-CREATE INDEX job_roles_request_idx ON job_roles (request_id);
-CREATE INDEX job_roles_institute_idx ON job_roles (institute_id, shortlist_status);
-CREATE INDEX job_roles_criteria_idx ON job_roles USING gin (criteria jsonb_path_ops);
+CREATE INDEX request_skills_skill_idx ON request_skills (skill_id);
 
 CREATE TABLE review_events (
   id          text PRIMARY KEY,
@@ -222,27 +222,57 @@ CREATE TABLE review_events (
 
 CREATE INDEX review_events_request_idx ON review_events (request_id, at DESC);
 
--- A shortlist row is also the student's notification once the role is
--- dispatched: one row per (role, student) instead of a link plus a node.
+-- One row per (request, student). A student is either shortlisted (DRAFT) or
+-- has been sent the announcement (DISPATCHED).
 CREATE TABLE shortlists (
-  id                     text PRIMARY KEY,
-  role_id                text NOT NULL REFERENCES job_roles (id) ON DELETE CASCADE,
-  student_id             text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
-  institute_id           text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
-  status                 text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'DISPATCHED')),
-  shortlisted_at         timestamptz NOT NULL,
-  dispatched_at          timestamptz,
-  admin_id               text,
-  notification_title     text,
-  notification_message   text,
-  notification_created_at timestamptz,
-  notification_read_at   timestamptz,
-  notification_sent_by   text,
-  UNIQUE (role_id, student_id)
+  id             text PRIMARY KEY,
+  request_id     text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
+  student_id     text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+  institute_id   text NOT NULL REFERENCES institutes (id) ON DELETE CASCADE,
+  status         text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'DISPATCHED')),
+  shortlisted_at timestamptz NOT NULL,
+  dispatched_at  timestamptz,
+  admin_id       text,
+  UNIQUE (request_id, student_id)
 );
 
-CREATE INDEX shortlists_role_idx ON shortlists (role_id);
-CREATE INDEX shortlists_student_idx ON shortlists (student_id, notification_created_at DESC);
+CREATE INDEX shortlists_request_idx ON shortlists (request_id);
+CREATE INDEX shortlists_student_idx ON shortlists (student_id, dispatched_at DESC);
+
+-- Two conversations per request: recruiter <-> institute (two-way) and
+-- institute -> shortlisted students (one-way). Messages are plain text.
+CREATE TABLE announcement_channels (
+  id         text PRIMARY KEY,
+  request_id text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
+  kind       text NOT NULL CHECK (kind IN ('RECRUITER_INSTITUTE', 'INSTITUTE_STUDENTS')),
+  created_at timestamptz NOT NULL,
+  -- Set when the request closes; the channel is purged 90 days later.
+  closed_at  timestamptz,
+  UNIQUE (request_id, kind)
+);
+
+CREATE INDEX announcement_channels_closed_idx ON announcement_channels (closed_at) WHERE closed_at IS NOT NULL;
+
+CREATE TABLE channel_members (
+  channel_id   text NOT NULL REFERENCES announcement_channels (id) ON DELETE CASCADE,
+  account_id   text NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  last_read_at timestamptz,
+  PRIMARY KEY (channel_id, account_id)
+);
+
+CREATE INDEX channel_members_account_idx ON channel_members (account_id);
+
+CREATE TABLE announcements (
+  id                text PRIMARY KEY,
+  channel_id        text NOT NULL REFERENCES announcement_channels (id) ON DELETE CASCADE,
+  -- Null for messages the platform wrote itself.
+  sender_account_id text REFERENCES accounts (id) ON DELETE SET NULL,
+  kind              text NOT NULL CHECK (kind IN ('MANUAL', 'SYSTEM', 'CLOSURE_REQUEST', 'CLOSURE_APPROVED', 'CLOSURE_DECLINED')),
+  body              text NOT NULL,
+  created_at        timestamptz NOT NULL
+);
+
+CREATE INDEX announcements_channel_idx ON announcements (channel_id, created_at DESC, id DESC);
 
 CREATE TABLE sessions (
   sid        text PRIMARY KEY,

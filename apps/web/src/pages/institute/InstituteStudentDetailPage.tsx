@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bell, Briefcase, ExternalLink, GraduationCap, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Briefcase, ExternalLink, GraduationCap, ListChecks, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import type { DeletionScheduleResult, EducationRecord, InstituteStudentDetail } from '@placenet/shared';
 import { DELETION_GRACE_DAYS } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
@@ -229,11 +229,11 @@ export const InstituteStudentDetailPage = () => {
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-          <p className="text-[13px] font-medium text-muted-foreground">Notifications</p>
-          <p className="mt-3 text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{data.notificationCount}</p>
+          <p className="text-[13px] font-medium text-muted-foreground">Shortlists</p>
+          <p className="mt-3 text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{data.shortlistCount}</p>
           <p className="mt-3 flex items-center gap-1 text-[12px] text-muted-foreground">
-            <Bell className="h-3 w-3" />
-            received so far
+            <ListChecks className="h-3 w-3" />
+            times shortlisted
           </p>
         </div>
       </div>
@@ -314,9 +314,8 @@ export const InstituteStudentDetailPage = () => {
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {profile.skills.map((skill) => (
-                    <Badge key={skill.id} variant={skill.active ? 'info' : 'outline'}>
+                    <Badge key={skill.id} variant="info">
                       {skill.name}
-                      {skill.active ? '' : ' (inactive)'}
                     </Badge>
                   ))}
                 </div>
@@ -373,16 +372,15 @@ export const InstituteStudentDetailPage = () => {
                     <TH>Status</TH>
                     <TH>Shortlisted</TH>
                     <TH>Sent</TH>
-                    <TH>Opened</TH>
+                    <TH>Shortlist</TH>
                   </TR>
                 </THead>
                 <TBody>
                   {data.shortlistHistory.map((entry) => (
-                    <TR key={`${entry.roleId}-${entry.shortlistedAt ?? ''}`}>
+                    <TR key={`${entry.requestId}-${entry.shortlistedAt ?? ''}`}>
                       <TD className="font-medium">{entry.recruiterName ?? <DeletedNotice kind="RECRUITER" />}</TD>
                       <TD>
-                        <p>{entry.roleTitle}</p>
-                        <p className="text-[12px] text-muted-foreground">{entry.requestTitle}</p>
+                        <p>{entry.requestTitle}</p>
                       </TD>
                       <TD>
                         <Badge variant={statusTone(entry.status)}>{statusLabel(entry.status)}</Badge>
@@ -390,7 +388,7 @@ export const InstituteStudentDetailPage = () => {
                       <TD className="text-muted-foreground">{formatDateTime(entry.shortlistedAt)}</TD>
                       <TD className="text-muted-foreground">{formatDateTime(entry.dispatchedAt)}</TD>
                       <TD className="text-muted-foreground">
-                        {entry.notificationReadAt ? formatDateTime(entry.notificationReadAt) : 'Unread'}
+                        {entry.status === 'DISPATCHED' ? 'Sent to student' : 'Selected only'}
                       </TD>
                     </TR>
                   ))}

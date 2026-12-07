@@ -30,6 +30,7 @@ const STATUS_LABELS: Record<string, string> = {
   APPROVED: 'Approved',
   CHANGES_REQUESTED: 'Changes requested',
   REJECTED: 'Rejected',
+  CLOSED: 'Closed',
   NONE: 'No shortlist',
   DISPATCHED: 'Sent',
 };
@@ -44,6 +45,7 @@ const STATUS_TONES: Record<string, StatusTone> = {
   APPROVED: 'success',
   CHANGES_REQUESTED: 'warning',
   REJECTED: 'destructive',
+  CLOSED: 'secondary',
   NONE: 'outline',
   DISPATCHED: 'success',
 };

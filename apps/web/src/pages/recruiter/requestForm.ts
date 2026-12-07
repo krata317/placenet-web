@@ -1,82 +1,61 @@
 import type { HiringRequest, JobCriteria } from '@placenet/shared';
 
-export interface RoleFormValues {
+/** The editor's flat shape: one job, so no nested role array. */
+export interface RequestFormValues {
   title: string;
   description: string;
   location: string;
   employmentType: string;
   registrationUrl: string;
+  assessmentInstructions: string;
   minClass10Percentage: string;
   minClass12Percentage: string;
   minCourseScore: string;
   allowedCourseIds: string[];
   graduationYears: string;
   maxActiveBacklogs: string;
-  minExperienceMonths: string;
-  skillMode: 'ALL' | 'ANY';
-  requiredSkillIds: string[];
-  optionalSkillIds: string[];
   femaleOnly: boolean;
-}
-
-export interface RequestFormValues {
-  title: string;
-  assessmentInstructions: string;
-  roles: RoleFormValues[];
+  skillIds: string[];
 }
 
 const numToText = (value: number | null): string => (value === null || value === undefined ? '' : String(value));
 
-export const emptyRole = (): RoleFormValues => ({
+export const emptyRequest = (): RequestFormValues => ({
   title: '',
   description: '',
   location: '',
   employmentType: '',
   registrationUrl: '',
+  assessmentInstructions: '',
   minClass10Percentage: '',
   minClass12Percentage: '',
   minCourseScore: '',
   allowedCourseIds: [],
   graduationYears: '',
   maxActiveBacklogs: '',
-  minExperienceMonths: '',
-  skillMode: 'ALL',
-  requiredSkillIds: [],
-  optionalSkillIds: [],
   femaleOnly: false,
+  skillIds: [],
 });
 
-export const emptyRequest = (): RequestFormValues => ({
-  title: '',
-  assessmentInstructions: '',
-  roles: [emptyRole()],
-});
-
-const criteriaToValues = (criteria: JobCriteria): Omit<RoleFormValues, 'title' | 'description' | 'location' | 'employmentType' | 'registrationUrl'> => ({
+const criteriaToValues = (criteria: JobCriteria) => ({
   minClass10Percentage: numToText(criteria.minClass10Percentage),
   minClass12Percentage: numToText(criteria.minClass12Percentage),
   minCourseScore: numToText(criteria.minCourseScore),
   allowedCourseIds: [...criteria.allowedCourseIds],
   graduationYears: criteria.graduationYears.join(', '),
   maxActiveBacklogs: numToText(criteria.maxActiveBacklogs),
-  minExperienceMonths: numToText(criteria.minExperienceMonths),
-  skillMode: criteria.skillMode,
-  requiredSkillIds: [...criteria.requiredSkillIds],
-  optionalSkillIds: [...criteria.optionalSkillIds],
   femaleOnly: criteria.femaleOnly,
 });
 
 export const requestToValues = (request: HiringRequest): RequestFormValues => ({
   title: request.title,
+  description: request.description,
+  location: request.location ?? '',
+  employmentType: request.employmentType ?? '',
+  registrationUrl: request.registrationUrl,
   assessmentInstructions: request.assessmentInstructions ?? '',
-  roles: request.roles.map((role) => ({
-    title: role.title,
-    description: role.description,
-    location: role.location ?? '',
-    employmentType: role.employmentType ?? '',
-    registrationUrl: role.registrationUrl,
-    ...criteriaToValues(role.criteria),
-  })),
+  ...criteriaToValues(request.criteria),
+  skillIds: request.skills.map((skill) => skill.id),
 });
 
 const splitList = (value: string): string[] =>
@@ -94,30 +73,24 @@ const numberOrNull = (value: string): number | null => {
 
 export const valuesToPayload = (values: RequestFormValues) => ({
   title: values.title,
+  description: values.description,
+  location: values.location.trim() === '' ? null : values.location,
+  employmentType: values.employmentType === '' ? null : values.employmentType,
+  registrationUrl: values.registrationUrl,
   assessmentInstructions: values.assessmentInstructions.trim() === '' ? null : values.assessmentInstructions,
-  roles: values.roles.map((role) => ({
-    title: role.title,
-    description: role.description,
-    location: role.location.trim() === '' ? null : role.location,
-    employmentType: role.employmentType === '' ? null : role.employmentType,
-    registrationUrl: role.registrationUrl,
-    criteria: {
-      minClass10Percentage: numberOrNull(role.minClass10Percentage),
-      minClass12Percentage: numberOrNull(role.minClass12Percentage),
-      // The score system belongs to the institute; the server fills it in.
-      courseScoreType: null,
-      courseScoreScale: null,
-      minCourseScore: numberOrNull(role.minCourseScore),
-      allowedCourseIds: role.allowedCourseIds,
-      graduationYears: splitList(role.graduationYears)
-        .map((item) => Number(item))
-        .filter((item) => Number.isFinite(item)),
-      maxActiveBacklogs: numberOrNull(role.maxActiveBacklogs),
-      minExperienceMonths: numberOrNull(role.minExperienceMonths),
-      skillMode: role.skillMode,
-      requiredSkillIds: role.requiredSkillIds,
-      optionalSkillIds: role.optionalSkillIds,
-      femaleOnly: role.femaleOnly,
-    },
-  })),
+  skillIds: values.skillIds,
+  criteria: {
+    minClass10Percentage: numberOrNull(values.minClass10Percentage),
+    minClass12Percentage: numberOrNull(values.minClass12Percentage),
+    // The score system belongs to the institute; the server fills it in.
+    courseScoreType: null,
+    courseScoreScale: null,
+    minCourseScore: numberOrNull(values.minCourseScore),
+    allowedCourseIds: values.allowedCourseIds,
+    graduationYears: splitList(values.graduationYears)
+      .map((item) => Number(item))
+      .filter((item) => Number.isFinite(item)),
+    maxActiveBacklogs: numberOrNull(values.maxActiveBacklogs),
+    femaleOnly: values.femaleOnly,
+  },
 });

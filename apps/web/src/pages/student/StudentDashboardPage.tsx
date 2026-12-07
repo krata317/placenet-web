@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Bell, Briefcase, GraduationCap, MapPin, Sparkle, UserRound } from 'lucide-react';
-import type { StudentDashboard } from '@placenet/shared';
+import { ArrowRight, Briefcase, GraduationCap, MapPin, MessageSquare, Sparkle, UserRound } from 'lucide-react';
+import type { StudentDashboard, StudentRequest } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { dashboardQueryKey } from '@/hooks/useStudent';
 import { useCurrentUser } from '@/hooks/useAuth';
@@ -10,8 +10,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui/feedback';
 import { Stat } from '@/components/ui/stat';
-import { NotificationItem } from '@/components/student/NotificationItem';
-import { cn, scoreText } from '@/lib/utils';
+import { cn, formatDate, scoreText, statusLabel, statusTone } from '@/lib/utils';
 
 export const StudentDashboardPage = () => {
   const dashboard = useQuery({
@@ -19,6 +18,11 @@ export const StudentDashboardPage = () => {
     queryFn: () => api.get<StudentDashboard>('/student/me/dashboard'),
   });
   const { user } = useCurrentUser();
+  const requests = useQuery({
+    queryKey: ['student', 'requests', 'ACTIVE'],
+    queryFn: () =>
+      api.get<{ items: StudentRequest[] }>('/student/me/requests?group=ACTIVE').then((response) => response.items),
+  });
 
   if (dashboard.isLoading) return <LoadingState label="Loading your dashboard" />;
   if (dashboard.isError) return <ErrorState message={errorMessage(dashboard.error)} onRetry={() => dashboard.refetch()} />;
@@ -51,16 +55,16 @@ export const StudentDashboardPage = () => {
           icon={<Sparkle className="h-4 w-4" />}
         />
         <Stat
-          label="Unread"
-          value={data.unreadNotifications}
-          hint={data.unreadNotifications === 1 ? 'One notification waiting' : 'Notifications waiting'}
-          icon={<Bell className="h-4 w-4" />}
+          label="Active requests"
+          value={data.activeRequests}
+          hint={data.activeRequests === 1 ? 'One placement open' : 'Placements open'}
+          icon={<GraduationCap className="h-4 w-4" />}
         />
         <Stat
-          label="All notifications"
-          value={data.totalNotifications}
-          hint="Since you joined"
-          icon={<GraduationCap className="h-4 w-4" />}
+          label="Unread"
+          value={data.unreadAnnouncements}
+          hint={data.unreadAnnouncements === 1 ? 'One announcement waiting' : 'Announcements waiting'}
+          icon={<MessageSquare className="h-4 w-4" />}
         />
       </div>
 
@@ -176,11 +180,11 @@ export const StudentDashboardPage = () => {
       <Card>
         <CardHeader className="flex-row items-center justify-between">
           <div className="space-y-1">
-            <CardTitle>Recent notifications</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Shortlists and next steps from your placement cell.</p>
+            <CardTitle>Active requests</CardTitle>
+            <p className="text-[13px] text-muted-foreground">Requests your placement cell shortlisted you for.</p>
           </div>
           <Link
-            to="/student/notifications"
+            to="/student/requests"
             className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             See all
@@ -188,17 +192,43 @@ export const StudentDashboardPage = () => {
           </Link>
         </CardHeader>
         <CardContent>
-          {data.recentNotifications.length === 0 ? (
+          {(requests.data ?? []).length === 0 ? (
             <EmptyState
-              icon={<Bell className="h-5 w-5" />}
+              icon={<MessageSquare className="h-5 w-5" />}
               title="Nothing here yet"
-              description="When your placement cell shortlists you for a role, you'll hear about it here."
+              description="When your placement cell shortlists you for a request, it appears here."
             />
           ) : (
             <div className="space-y-3">
-              {data.recentNotifications.map((notification) => (
-                <NotificationItem key={notification.id} notification={notification} />
-              ))}
+              {(requests.data ?? []).slice(0, 4).map((request) => {
+                const chat = request.channels.find((channel) => channel.kind === 'INSTITUTE_STUDENTS');
+                return (
+                  <div
+                    key={request.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[13.5px] font-medium text-foreground">{request.title}</p>
+                      <p className="text-[12px] text-muted-foreground">
+                        {request.recruiterName ?? 'Recruiter'} · {formatDate(request.updatedAt)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={statusTone(request.status)}>{statusLabel(request.status)}</Badge>
+                      {chat ? (
+                        <Link to={`/student/chats/${chat.id}`} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
+                          Open
+                          {chat.unread > 0 ? (
+                            <span className="ml-1 rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground">
+                              {chat.unread}
+                            </span>
+                          ) : null}
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </CardContent>

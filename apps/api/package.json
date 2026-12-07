@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:reset": "tsx src/scripts/reset-db.ts",
-    "db:seed": "tsx src/scripts/seed-institute.ts"
+    "db:seed": "tsx src/scripts/seed-institute.ts",
+    "db:skills": "tsx src/scripts/seed-skills.ts"
   },
   "dependencies": {
     "@placenet/shared": "1.0.0",

@@ -1,21 +1,26 @@
 import type {
-  CandidateEvaluation,
   EducationRecord,
   EligibilityCheck,
-  ExperienceRecord,
   Gender,
   JobCriteria,
   ScoreType,
+  ShortlistCandidate,
 } from '@placenet/shared';
-import { formatMonths, totalExperienceMonths } from '../lib/dates';
 
+/**
+ * Academic eligibility.
+ *
+ * Skills are deliberately absent: they no longer filter a shortlist. The
+ * recruiter's skill list only tells a shortlisted student how well they fit,
+ * which is why the matched counts are attached here but never change
+ * `eligible`.
+ */
 export interface EvaluationProfile {
   id: string;
   fullName: string;
   email: string;
   gender: Gender | null;
   education: EducationRecord[];
-  experiences: ExperienceRecord[];
   skills: { id: string; name: string }[];
 }
 
@@ -60,7 +65,7 @@ const skipped = (key: string, label: string): EligibilityCheck => ({
   key,
   label,
   status: 'SKIPPED',
-  requirement: 'Not required for this role',
+  requirement: 'Not required',
   observed: '—',
   detail: null,
 });
@@ -68,17 +73,15 @@ const skipped = (key: string, label: string): EligibilityCheck => ({
 export function evaluateCandidate(
   student: EvaluationProfile,
   criteria: JobCriteria,
-  skillNames: Map<string, string>,
   courseNames: Map<string, string> = new Map(),
-): CandidateEvaluation {
+  requestSkillIds: string[] = [],
+): ShortlistCandidate {
   const checks: EligibilityCheck[] = [];
   const class10 = findEducation(student.education, 'CLASS_10');
   const class12 = findEducation(student.education, 'CLASS_12');
   // The ongoing course is the student's main course: it carries the score,
   // graduation year and backlog count every eligibility rule reads.
   const ongoing = findEducation(student.education, 'ONGOING');
-  const minor = findEducation(student.education, 'MINOR');
-  const experienceMonths = totalExperienceMonths(student.experiences);
 
   if (criteria.minClass10Percentage === null) {
     checks.push(skipped('class10', 'Class 10 percentage'));
@@ -163,9 +166,7 @@ export function evaluateCandidate(
   } else {
     const requirement = `One of: ${criteria.allowedCourseIds.map((id) => courseNames.get(id) ?? id).join(', ')}`;
     if (!ongoing || !ongoing.courseId) {
-      checks.push(
-        missing('course', 'Course', requirement, 'Not provided', 'Add your course to your profile to be considered.'),
-      );
+      checks.push(missing('course', 'Course', requirement, 'Not provided', 'Add your course to your profile to be considered.'));
     } else {
       const observed = ongoing.courseName ?? courseNames.get(ongoing.courseId) ?? 'Unknown course';
       if (criteria.allowedCourseIds.includes(ongoing.courseId)) {
@@ -181,13 +182,11 @@ export function evaluateCandidate(
   } else {
     const requirement = 'Female applicants only';
     if (student.gender === null) {
-      checks.push(
-        missing('gender', 'Gender', requirement, 'Not provided', 'Add your gender to your profile to be considered.'),
-      );
+      checks.push(missing('gender', 'Gender', requirement, 'Not provided', 'Add your gender to your profile to be considered.'));
     } else if (student.gender === 'FEMALE') {
       checks.push(pass('gender', 'Gender', requirement, 'Female'));
     } else {
-      checks.push(fail('gender', 'Gender', requirement, 'Not female', 'This role invites female applicants only.'));
+      checks.push(fail('gender', 'Gender', requirement, 'Not female', 'This request invites female applicants only.'));
     }
   }
 
@@ -203,7 +202,7 @@ export function evaluateCandidate(
       checks.push(pass('graduationYear', 'Graduation year', requirement, String(ongoing.passingYear)));
     } else {
       checks.push(
-        fail('graduationYear', 'Graduation year', requirement, String(ongoing.passingYear), `Your graduation year (${ongoing.passingYear}) is not eligible for this role.`),
+        fail('graduationYear', 'Graduation year', requirement, String(ongoing.passingYear), `Your graduation year (${ongoing.passingYear}) is not eligible for this request.`),
       );
     }
   }
@@ -225,56 +224,8 @@ export function evaluateCandidate(
           'Active backlogs',
           requirement,
           String(ongoing.activeBacklogs),
-          `You have ${ongoing.activeBacklogs} active backlog(s); the role allows at most ${criteria.maxActiveBacklogs}.`,
+          `You have ${ongoing.activeBacklogs} active backlog(s); the request allows at most ${criteria.maxActiveBacklogs}.`,
         ),
-      );
-    }
-  }
-
-  if (criteria.minExperienceMonths === null) {
-    checks.push(skipped('experience', 'Experience'));
-  } else {
-    const requirement = `At least ${formatMonths(criteria.minExperienceMonths)}`;
-    if (experienceMonths >= criteria.minExperienceMonths) {
-      checks.push(pass('experience', 'Experience', requirement, formatMonths(experienceMonths)));
-    } else {
-      checks.push(
-        fail('experience', 'Experience', requirement, formatMonths(experienceMonths), `You have ${formatMonths(experienceMonths)} of recorded experience; ${formatMonths(criteria.minExperienceMonths)} is required.`),
-      );
-    }
-  }
-
-  const requiredNames = criteria.requiredSkillIds.map((id) => skillNames.get(id) ?? id);
-  const studentSkillIds = new Set(student.skills.map((skill) => skill.id));
-
-  const matchedRequired = criteria.requiredSkillIds.filter((id) => studentSkillIds.has(id));
-  const missingRequired = criteria.requiredSkillIds.filter((id) => !studentSkillIds.has(id));
-  const matchedOptional = criteria.optionalSkillIds.filter((id) => studentSkillIds.has(id));
-
-  const matchedSkills = [...matchedRequired, ...matchedOptional].map((id) => skillNames.get(id) ?? id);
-  const missingSkills = missingRequired.map((id) => skillNames.get(id) ?? id);
-
-  if (criteria.requiredSkillIds.length === 0) {
-    checks.push(skipped('skills', 'Skills'));
-  } else {
-    const requirement =
-      criteria.skillMode === 'ALL'
-        ? `All of: ${requiredNames.join(', ')}`
-        : `Any of: ${requiredNames.join(', ')}`;
-
-    if (criteria.skillMode === 'ALL') {
-      if (missingRequired.length === 0) {
-        checks.push(pass('skills', 'Skills', requirement, `All ${requiredNames.length} required skill(s) present`));
-      } else {
-        checks.push(
-          fail('skills', 'Skills', requirement, `${matchedRequired.length}/${requiredNames.length} matched`, `Missing required skill(s): ${missingSkills.join(', ')}.`),
-        );
-      }
-    } else if (matchedRequired.length > 0) {
-      checks.push(pass('skills', 'Skills', requirement, `${matchedRequired.length} matching skill(s)`));
-    } else {
-      checks.push(
-        fail('skills', 'Skills', requirement, 'No matching skills', `None of the required skills are on your profile (${requiredNames.join(', ')}).`),
       );
     }
   }
@@ -284,14 +235,16 @@ export function evaluateCandidate(
     .filter((item) => item.status === 'FAIL' || item.status === 'MISSING')
     .map((item) => item.detail ?? `${item.label}: ${item.observed}`);
 
+  const studentSkillIds = new Set(student.skills.map((skill) => skill.id));
+  const matchedSkills = requestSkillIds.filter((id) => studentSkillIds.has(id)).length;
+
   return {
     studentId: student.id,
     fullName: student.fullName,
+    rollNumber: '',
     email: student.email,
     eligible,
     checks,
-    matchedSkills,
-    missingSkills,
     reasons,
     ongoing: ongoing
       ? {
@@ -303,17 +256,14 @@ export function evaluateCandidate(
           activeBacklogs: ongoing.activeBacklogs,
         }
       : null,
-    minorCourseName: minor?.courseName ?? null,
     class10Percentage: class10?.scoreValue ?? null,
     class12Percentage: class12?.scoreValue ?? null,
-    experienceMonths,
-    skills: student.skills.map((skill) => skill.name),
-    shortlistStatus: null,
+    matchedSkills,
+    totalSkills: requestSkillIds.length,
+    shortlisted: false,
+    dispatched: false,
   };
 }
-
-export const buildSkillNameMap = (skills: { id: string; name: string }[]): Map<string, string> =>
-  new Map(skills.map((skill) => [skill.id, skill.name]));
 
 export const buildCourseNameMap = (courses: { id: string; name: string }[]): Map<string, string> =>
   new Map(courses.map((course) => [course.id, course.name]));

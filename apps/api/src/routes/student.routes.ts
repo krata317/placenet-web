@@ -4,7 +4,6 @@ import {
   class10Schema,
   class12Schema,
   experienceSchema,
-  paginationSchema,
   profileUpdateSchema,
   skillSelectionSchema,
   ongoingSchema,
@@ -12,6 +11,7 @@ import {
   studentSetupSchema,
 } from '@placenet/shared';
 import { studentService } from '../services/student.service';
+import { requestService } from '../services/request.service';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
 import { currentInstituteId, currentUser, requireAuth, requireRole } from '../middleware/auth';
 import { badRequest } from '../lib/errors';
@@ -20,7 +20,14 @@ const educationLevelSchema = z.object({
   level: z.enum(['CLASS_10', 'CLASS_12', 'ONGOING', 'MINOR']),
 });
 
-const notificationParamsSchema = z.object({ id: z.string().min(1) });
+const requestParamsSchema = z.object({ id: z.string().min(1) });
+
+const groupQuery = z.object({
+  group: z
+    .union([z.literal('ACTIVE'), z.literal('CLOSED')])
+    .optional()
+    .transform((value) => value ?? null),
+});
 
 export const studentRouter = Router();
 
@@ -153,34 +160,20 @@ studentRouter.get(
   }),
 );
 
+/** Every request this student was shortlisted for, active or closed. */
 studentRouter.get(
-  '/me/notifications',
+  '/me/requests',
   asyncHandler(async (req, res) => {
-    const query = parseQuery(
-      paginationSchema.extend({
-        unreadOnly: z
-          .union([z.literal('true'), z.literal('false')])
-          .optional()
-          .transform((value) => value === 'true'),
-      }),
-      req.query,
-    );
-    const result = await studentService.listNotifications(
-      currentUser(req).id,
-      currentInstituteId(req),
-      query.page,
-      query.pageSize,
-      query.unreadOnly,
-    );
-    res.json(result);
+    const query = parseQuery(groupQuery, req.query);
+    res.json({ items: await studentService.requests(currentUser(req).id, currentInstituteId(req), query.group) });
   }),
 );
 
-studentRouter.post(
-  '/me/notifications/:id/read',
+studentRouter.get(
+  '/me/requests/:id',
   asyncHandler(async (req, res) => {
-    const { id } = parseBody(notificationParamsSchema, req.params);
-    await studentService.markNotificationRead(currentUser(req).id, currentInstituteId(req), id);
-    res.json({ ok: true });
+    const { id } = parseBody(requestParamsSchema, req.params);
+    const request = await requestService.getForStudent(id, currentUser(req).id, currentInstituteId(req));
+    res.json({ request });
   }),
 );

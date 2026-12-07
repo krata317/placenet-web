@@ -11,10 +11,14 @@ if (!hasTestDb) {
   console.warn(`[tenancy.test] ${testDbSkipReason}`);
 }
 
-const rolePayload = (overrides: Record<string, unknown> = {}) => ({
+const requestPayload = (overrides: Record<string, unknown> = {}) => ({
   title: 'Software Engineer',
   description: 'Build and maintain backend services.',
+  location: null,
+  employmentType: null,
   registrationUrl: 'https://recruiter.example.com/apply',
+  assessmentInstructions: null,
+  skillIds: [],
   criteria: { ...emptyCriteria(), ...overrides },
 });
 
@@ -60,38 +64,32 @@ describeDb('institute isolation and ownership', () => {
 
     const created = await recruiter.client.post('/api/recruiter/requests', {
       instituteId: lakeside.instituteId,
+      ...requestPayload(),
       title: 'Lakeside only',
-      roles: [rolePayload()],
       submit: true,
     });
     const requestId = created.body.request.id as string;
-    const roleId = created.body.request.roles[0].id as string;
 
     expect((await northfield.client.get('/api/institute/requests')).body.items).toHaveLength(0);
     expect((await northfield.client.get(`/api/institute/requests/${requestId}`)).status).toBe(404);
-    expect((await northfield.client.get(`/api/institute/roles/${roleId}/candidates`)).status).toBe(404);
+    expect((await northfield.client.get(`/api/institute/requests/${requestId}/shortlist`)).status).toBe(404);
 
     // The owning institute can read it.
     expect((await lakeside.client.get(`/api/institute/requests/${requestId}`)).status).toBe(200);
   });
 
-  it('keeps skill catalogues per institute', async () => {
+  it('offers one global skill catalogue to every account', async () => {
     const northfield = await createInstituteFixture();
     const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
+    const recruiter = await createRecruiterFixture();
 
-    const lakesideSkill = await lakeside.client.post('/api/institute/skills', { name: 'Python' });
-    expect(lakesideSkill.status).toBe(201);
+    const forNorthfield = await northfield.client.get('/api/skills');
+    const forLakeside = await lakeside.client.get('/api/skills');
+    const forRecruiter = await recruiter.client.get('/api/skills');
 
-    expect((await northfield.client.get('/api/institute/skills')).body.items).toHaveLength(0);
-
-    // The same name is allowed in another institute.
-    expect((await northfield.client.post('/api/institute/skills', { name: 'Python' })).status).toBe(201);
-    // ...but not twice in one institute.
-    expect((await northfield.client.post('/api/institute/skills', { name: 'python' })).status).toBe(409);
-
-    // A foreign skill id cannot be renamed.
-    const cross = await northfield.client.patch(`/api/institute/skills/${lakesideSkill.body.skill.id}`, { name: 'Hijacked' });
-    expect(cross.status).toBe(404);
+    expect(forNorthfield.status).toBe(200);
+    expect(forLakeside.body.items).toEqual(forNorthfield.body.items);
+    expect(forRecruiter.body.items).toEqual(forNorthfield.body.items);
   });
 
   it('only lets a recruiter see its own requests', async () => {
@@ -101,8 +99,8 @@ describeDb('institute isolation and ownership', () => {
 
     const created = await recruiterA.client.post('/api/recruiter/requests', {
       instituteId: institute.instituteId,
+      ...requestPayload(),
       title: 'Alpha drive',
-      roles: [rolePayload()],
       submit: true,
     });
     const requestId = created.body.request.id as string;
@@ -111,8 +109,8 @@ describeDb('institute isolation and ownership', () => {
     expect((await recruiterB.client.get(`/api/recruiter/requests/${requestId}`)).status).toBe(404);
 
     const attempt = await recruiterB.client.put(`/api/recruiter/requests/${requestId}`, {
+      ...requestPayload(),
       title: 'Hijacked',
-      roles: [rolePayload()],
     });
     expect(attempt.status).toBe(404);
   });
@@ -151,8 +149,8 @@ describeDb('institute isolation and ownership', () => {
     clearOutbox();
     await recruiter.client.post('/api/recruiter/requests', {
       instituteId: institute.instituteId,
+      ...requestPayload(),
       title: 'No confirmation please',
-      roles: [rolePayload()],
       submit: true,
     });
 

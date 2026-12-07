@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyCriteria } from '@placenet/shared';
-import type { EducationRecord, ExperienceRecord, JobCriteria, ScoreType } from '@placenet/shared';
-import { buildSkillNameMap, evaluateCandidate, type EvaluationProfile } from '../../src/services/eligibility.service';
+import type { EducationRecord, JobCriteria, ScoreType } from '@placenet/shared';
+import { evaluateCandidate, type EvaluationProfile } from '../../src/services/eligibility.service';
 
 const education = (overrides: Partial<EducationRecord> & Pick<EducationRecord, 'level'>): EducationRecord => ({
   id: `edu_${overrides.level}`,
@@ -17,23 +17,12 @@ const education = (overrides: Partial<EducationRecord> & Pick<EducationRecord, '
   ...overrides,
 });
 
-const experience = (startDate: string, endDate: string | null, isCurrent = false): ExperienceRecord => ({
-  id: `exp_${startDate}`,
-  organization: 'Acme',
-  jobTitle: 'Intern',
-  startDate,
-  endDate,
-  isCurrent,
-  description: null,
-});
-
 const student = (overrides: Partial<EvaluationProfile> = {}): EvaluationProfile => ({
   id: 'stu_1',
   fullName: 'Asha Verma',
   email: 'asha@example.edu',
   gender: 'FEMALE',
   education: [],
-  experiences: [],
   skills: [],
   ...overrides,
 });
@@ -46,21 +35,41 @@ const checkFor = (result: ReturnType<typeof evaluateCandidate>, key: string) => 
   return found;
 };
 
-describe('evaluateCandidate — baseline behaviour', () => {
-  it('skips every check and marks the candidate eligible when the role has no criteria', () => {
-    const result = evaluateCandidate(student(), criteria(), new Map());
+const complete = (): EvaluationProfile =>
+  student({
+    education: [
+      education({ level: 'CLASS_10', scoreValue: 88 }),
+      education({ level: 'CLASS_12', scoreValue: 84 }),
+      education({
+        level: 'ONGOING',
+        courseId: 'crs_1',
+        courseName: 'B.Tech Computer Science',
+        passingYear: 2026,
+        scoreValue: 8.4,
+        scoreType: 'CGPA',
+        scoreScale: 10,
+        activeBacklogs: 0,
+      }),
+    ],
+    skills: [
+      { id: 'skl_js', name: 'JavaScript' },
+      { id: 'skl_sql', name: 'SQL' },
+    ],
+  });
+
+describe('evaluateCandidate — baseline', () => {
+  it('marks a candidate with no criteria as eligible and skips every check', () => {
+    const result = evaluateCandidate(student(), criteria());
 
     expect(result.eligible).toBe(true);
     expect(result.reasons).toEqual([]);
-    expect(result.checks.length).toBeGreaterThan(0);
     expect(result.checks.every((item) => item.status === 'SKIPPED')).toBe(true);
   });
 
-  it('returns a check for every supported criterion so the admin can see the full picture', () => {
-    const result = evaluateCandidate(student(), criteria(), new Map());
-    const keys = result.checks.map((item) => item.key);
+  it('covers every academic rule plus gender, so the page shows the full picture', () => {
+    const result = evaluateCandidate(complete(), criteria({ femaleOnly: true }), new Map([['crs_1', 'B.Tech Computer Science']]));
 
-    expect(keys).toEqual([
+    expect(result.checks.map((item) => item.key)).toEqual([
       'class10',
       'class12',
       'courseScore',
@@ -68,370 +77,135 @@ describe('evaluateCandidate — baseline behaviour', () => {
       'gender',
       'graduationYear',
       'backlogs',
-      'experience',
-      'skills',
     ]);
   });
+
+  it('never produces a skills check: skills do not filter a shortlist', () => {
+    const result = evaluateCandidate(complete(), criteria(), new Map(), ['skl_js', 'skl_go']);
+
+    expect(result.checks.some((item) => item.key === 'skills')).toBe(false);
+    expect(result.eligible).toBe(true);
+  });
 });
 
-describe('evaluateCandidate — missing data never auto-qualifies', () => {
-  it('reports MISSING (not PASS) when a required Class 10 percentage is absent', () => {
-    const result = evaluateCandidate(student(), criteria({ minClass10Percentage: 60 }), new Map());
-    const check = checkFor(result, 'class10');
-
-    expect(check.status).toBe('MISSING');
-    expect(result.eligible).toBe(false);
-    expect(result.reasons[0]).toContain('Class 10');
-  });
-
-  it('reports MISSING when the Class 10 record exists but has no score', () => {
+describe('evaluateCandidate — academic rules', () => {
+  it('fails a student below the Class 10 bar', () => {
     const result = evaluateCandidate(
-      student({ education: [education({ level: 'CLASS_10', scoreValue: null })] }),
+      student({ education: [education({ level: 'CLASS_10', scoreValue: 55 })] }),
       criteria({ minClass10Percentage: 60 }),
-      new Map(),
     );
 
-    expect(checkFor(result, 'class10').status).toBe('MISSING');
-  });
-
-  it('reports MISSING when the course record is missing entirely', () => {
-    const result = evaluateCandidate(student(), criteria({ allowedCourseIds: ['crs_cs'] }), new Map());
-
-    expect(checkFor(result, 'course').status).toBe('MISSING');
+    expect(checkFor(result, 'class10').status).toBe('FAIL');
     expect(result.eligible).toBe(false);
   });
 
-  it('distinguishes an unknown backlog count from a genuine zero', () => {
-    const unknown = evaluateCandidate(
-      student({ education: [education({ level: 'ONGOING', activeBacklogs: null })] }),
-      criteria({ maxActiveBacklogs: 0 }),
-      new Map(),
-    );
-    const zero = evaluateCandidate(
-      student({ education: [education({ level: 'ONGOING', activeBacklogs: 0 })] }),
-      criteria({ maxActiveBacklogs: 0 }),
-      new Map(),
-    );
-
-    expect(checkFor(unknown, 'backlogs').status).toBe('MISSING');
-    expect(unknown.eligible).toBe(false);
-
-    expect(checkFor(zero, 'backlogs').status).toBe('PASS');
-    expect(zero.eligible).toBe(true);
-  });
-});
-
-describe('evaluateCandidate — score thresholds', () => {
-  it('passes a Class 10 percentage exactly on the threshold', () => {
-    const result = evaluateCandidate(
-      student({ education: [education({ level: 'CLASS_10', scoreValue: 60 })] }),
-      criteria({ minClass10Percentage: 60 }),
-      new Map(),
-    );
-
-    expect(checkFor(result, 'class10').status).toBe('PASS');
+  it('passes a Class 12 record and reports a missing one as missing', () => {
+    expect(checkFor(evaluateCandidate(complete(), criteria({ minClass12Percentage: 60 })), 'class12').status).toBe('PASS');
+    expect(checkFor(evaluateCandidate(student(), criteria({ minClass12Percentage: 60 })), 'class12').status).toBe('MISSING');
   });
 
-  it('fails a Class 12 percentage below the threshold and explains the gap', () => {
-    const result = evaluateCandidate(
-      student({ education: [education({ level: 'CLASS_12', scoreValue: 54.5 })] }),
-      criteria({ minClass12Percentage: 60 }),
-      new Map(),
-    );
+  it('fails a course score below the minimum', () => {
+    const result = evaluateCandidate(complete(), criteria({ courseScoreType: 'CGPA', minCourseScore: 9, courseScoreScale: 10 }));
 
-    const check = checkFor(result, 'class12');
-    expect(check.status).toBe('FAIL');
-    expect(check.observed).toBe('54.5%');
-    expect(check.detail).toContain('below the required 60%');
+    expect(checkFor(result, 'courseScore').status).toBe('FAIL');
   });
 
-  it('fails a course CGPA below the threshold on a matching scale', () => {
-    const result = evaluateCandidate(
-      student({
-        education: [education({ level: 'ONGOING', scoreType: 'CGPA', scoreValue: 6.4, scoreScale: 10 })],
-      }),
-      criteria({ courseScoreType: 'CGPA', minCourseScore: 7, courseScoreScale: 10 }),
-      new Map(),
-    );
-
-    const check = checkFor(result, 'courseScore');
-    expect(check.status).toBe('FAIL');
-    expect(check.observed).toBe('6.4 / 10 CGPA');
-  });
-});
-
-describe('evaluateCandidate — no cross-unit score comparison', () => {
-  it('reports MISSING instead of comparing a percentage against a CGPA requirement', () => {
-    const result = evaluateCandidate(
-      student({
-        education: [education({ level: 'ONGOING', scoreType: 'PERCENTAGE', scoreValue: 82, scoreScale: null })],
-      }),
-      criteria({ courseScoreType: 'CGPA', minCourseScore: 7, courseScoreScale: 10 }),
-      new Map(),
-    );
-
-    const check = checkFor(result, 'courseScore');
-    expect(check.status).toBe('MISSING');
-    expect(check.detail).toContain('does not convert');
-    expect(result.eligible).toBe(false);
-  });
-
-  it('reports MISSING instead of comparing a CGPA against a percentage requirement', () => {
-    const result = evaluateCandidate(
-      student({
-        education: [education({ level: 'ONGOING', scoreType: 'CGPA', scoreValue: 8.2, scoreScale: 10 })],
-      }),
-      criteria({ courseScoreType: 'PERCENTAGE', minCourseScore: 70 }),
-      new Map(),
-    );
+  it('cannot compare a CGPA against a percentage requirement', () => {
+    const result = evaluateCandidate(complete(), criteria({ courseScoreType: 'PERCENTAGE', minCourseScore: 70 }));
 
     expect(checkFor(result, 'courseScore').status).toBe('MISSING');
+    expect(checkFor(result, 'courseScore').detail).toMatch(/does not convert/i);
   });
 
-  it('reports MISSING when CGPA scales differ, even if the number would pass', () => {
-    const result = evaluateCandidate(
-      student({
-        education: [education({ level: 'ONGOING', scoreType: 'CGPA', scoreValue: 3.9, scoreScale: 4 })],
-      }),
-      criteria({ courseScoreType: 'CGPA', minCourseScore: 3.5, courseScoreScale: 10 }),
-      new Map(),
+  it('cannot compare two different CGPA scales', () => {
+    const result = evaluateCandidate(complete(), criteria({ courseScoreType: 'CGPA', minCourseScore: 7, courseScoreScale: 4 }));
+
+    expect(checkFor(result, 'courseScore').status).toBe('MISSING');
+    expect(checkFor(result, 'courseScore').detail).toMatch(/scales are not converted/i);
+  });
+
+  it('fails a course outside the allowed list', () => {
+    const names = new Map([['crs_1', 'B.Tech Computer Science']]);
+    const result = evaluateCandidate(complete(), criteria({ allowedCourseIds: ['crs_2'] }), names);
+
+    expect(checkFor(result, 'course').status).toBe('FAIL');
+  });
+
+  it('fails a graduation year outside the list', () => {
+    const result = evaluateCandidate(complete(), criteria({ graduationYears: [2025] }));
+
+    expect(checkFor(result, 'graduationYear').status).toBe('FAIL');
+  });
+
+  it('fails a student over the backlog limit', () => {
+    const withBacklog = complete();
+    withBacklog.education = withBacklog.education.map((record) =>
+      record.level === 'ONGOING' ? { ...record, activeBacklogs: 3 } : record,
     );
 
-    const check = checkFor(result, 'courseScore');
-    expect(check.status).toBe('MISSING');
-    expect(check.detail).toContain('not converted automatically');
+    const result = evaluateCandidate(withBacklog, criteria({ maxActiveBacklogs: 1 }));
+
+    expect(checkFor(result, 'backlogs').status).toBe('FAIL');
+  });
+
+  it('treats a missing ongoing course as missing, not as a failure', () => {
+    const result = evaluateCandidate(student(), criteria({ minCourseScore: 70, courseScoreType: 'PERCENTAGE' }));
+
+    expect(checkFor(result, 'courseScore').status).toBe('MISSING');
+    expect(result.ongoing).toBeNull();
   });
 });
 
-describe('evaluateCandidate — categorical criteria', () => {
-  const courses = new Map([
-    ['crs_cs', 'B.Tech Computer Science'],
-    ['crs_it', 'B.Tech Information Technology'],
-  ]);
+describe('evaluateCandidate — female-only requests', () => {
+  it('passes a female candidate', () => {
+    const result = evaluateCandidate(student({ gender: 'FEMALE' }), criteria({ femaleOnly: true }));
 
-  it('passes a course that is on the allowed list', () => {
-    const result = evaluateCandidate(
-      student({ education: [education({ level: 'ONGOING', courseId: 'crs_cs', courseName: 'B.Tech Computer Science' })] }),
-      criteria({ allowedCourseIds: ['crs_cs', 'crs_it'] }),
-      new Map(),
-      courses,
-    );
-
-    expect(checkFor(result, 'course').status).toBe('PASS');
+    expect(checkFor(result, 'gender').status).toBe('PASS');
+    expect(result.eligible).toBe(true);
   });
 
-  it('fails a course that is not on the allowed list', () => {
-    const result = evaluateCandidate(
-      student({ education: [education({ level: 'ONGOING', courseId: 'crs_mech', courseName: 'B.Tech Mechanical' })] }),
-      criteria({ allowedCourseIds: ['crs_cs'] }),
-      new Map(),
-      courses,
-    );
+  it('fails a candidate who is not female', () => {
+    const result = evaluateCandidate(student({ gender: 'MALE' }), criteria({ femaleOnly: true }));
 
-    const check = checkFor(result, 'course');
-    expect(check.status).toBe('FAIL');
-    expect(check.detail).toContain('B.Tech Mechanical');
-  });
-
-  it('treats a missing course as MISSING rather than eligible', () => {
-    const result = evaluateCandidate(
-      student({ education: [education({ level: 'ONGOING', courseId: null })] }),
-      criteria({ allowedCourseIds: ['crs_cs'] }),
-      new Map(),
-      courses,
-    );
-
-    expect(checkFor(result, 'course').status).toBe('MISSING');
+    expect(checkFor(result, 'gender').status).toBe('FAIL');
     expect(result.eligible).toBe(false);
+    expect(result.reasons.join(' ')).toMatch(/female applicants only/i);
   });
 
-  it('accepts only female students when the role is women-only', () => {
-    const female = evaluateCandidate(student({ gender: 'FEMALE' }), criteria({ femaleOnly: true }), new Map());
-    const male = evaluateCandidate(student({ gender: 'MALE' }), criteria({ femaleOnly: true }), new Map());
-    const unknown = evaluateCandidate(student({ gender: null }), criteria({ femaleOnly: true }), new Map());
+  it('marks an unknown gender as missing', () => {
+    const result = evaluateCandidate(student({ gender: null }), criteria({ femaleOnly: true }));
 
-    expect(checkFor(female, 'gender').status).toBe('PASS');
-    expect(female.eligible).toBe(true);
-    expect(checkFor(male, 'gender').status).toBe('FAIL');
-    expect(male.eligible).toBe(false);
-    expect(checkFor(unknown, 'gender').status).toBe('MISSING');
+    expect(checkFor(result, 'gender').status).toBe('MISSING');
   });
 
-  it('ignores gender when the role is open to everyone', () => {
-    const result = evaluateCandidate(student({ gender: 'MALE' }), criteria(), new Map());
+  it('skips the gender check when the request is open to everyone', () => {
+    const result = evaluateCandidate(student({ gender: 'MALE' }), criteria());
+
     expect(checkFor(result, 'gender').status).toBe('SKIPPED');
     expect(result.eligible).toBe(true);
   });
-
-  it('accepts a graduation year inside the allowed list and rejects one outside it', () => {
-    const profile = student({ education: [education({ level: 'ONGOING', passingYear: 2026 })] });
-
-    expect(checkFor(evaluateCandidate(profile, criteria({ graduationYears: [2025, 2026] }), new Map()), 'graduationYear').status).toBe('PASS');
-    expect(checkFor(evaluateCandidate(profile, criteria({ graduationYears: [2024] }), new Map()), 'graduationYear').status).toBe('FAIL');
-  });
 });
 
-describe('evaluateCandidate — experience', () => {
-  it('passes a zero-month requirement with no recorded experience', () => {
-    const result = evaluateCandidate(student(), criteria({ minExperienceMonths: 0 }), new Map());
+describe('evaluateCandidate — skill comparison', () => {
+  it('counts the requested skills the student has, without changing eligibility', () => {
+    const result = evaluateCandidate(complete(), criteria(), new Map(), ['skl_js', 'skl_sql', 'skl_go']);
 
-    expect(checkFor(result, 'experience').status).toBe('PASS');
-    expect(result.experienceMonths).toBe(0);
-  });
-
-  it('fails when recorded experience is below the requirement', () => {
-    const result = evaluateCandidate(
-      student({ experiences: [experience('2024-01', '2024-04')] }),
-      criteria({ minExperienceMonths: 12 }),
-      new Map(),
-    );
-
-    const check = checkFor(result, 'experience');
-    expect(check.status).toBe('FAIL');
-    expect(result.experienceMonths).toBe(4);
-    expect(check.detail).toContain('4 months');
-  });
-
-  it('counts overlapping roles once', () => {
-    const result = evaluateCandidate(
-      student({
-        experiences: [experience('2023-01', '2023-12'), experience('2023-06', '2024-03')],
-      }),
-      criteria({ minExperienceMonths: 1 }),
-      new Map(),
-    );
-
-    // Jan 2023 through Mar 2024 inclusive = 15 distinct months.
-    expect(result.experienceMonths).toBe(15);
-  });
-});
-
-describe('evaluateCandidate — skills', () => {
-  const names = buildSkillNameMap([
-    { id: 'sk_js', name: 'JavaScript' },
-    { id: 'sk_sql', name: 'SQL' },
-    { id: 'sk_go', name: 'Go' },
-  ]);
-
-  it('requires every skill in ALL mode', () => {
-    const result = evaluateCandidate(
-      student({ skills: [{ id: 'sk_js', name: 'JavaScript' }] }),
-      criteria({ skillMode: 'ALL', requiredSkillIds: ['sk_js', 'sk_sql'] }),
-      names,
-    );
-
-    const check = checkFor(result, 'skills');
-    expect(check.status).toBe('FAIL');
-    expect(result.matchedSkills).toEqual(['JavaScript']);
-    expect(result.missingSkills).toEqual(['SQL']);
-    expect(check.detail).toContain('SQL');
-  });
-
-  it('passes when every required skill is present in ALL mode', () => {
-    const result = evaluateCandidate(
-      student({
-        skills: [
-          { id: 'sk_js', name: 'JavaScript' },
-          { id: 'sk_sql', name: 'SQL' },
-        ],
-      }),
-      criteria({ skillMode: 'ALL', requiredSkillIds: ['sk_js', 'sk_sql'] }),
-      names,
-    );
-
-    expect(checkFor(result, 'skills').status).toBe('PASS');
-    expect(result.missingSkills).toEqual([]);
-  });
-
-  it('accepts a single match in ANY mode', () => {
-    const result = evaluateCandidate(
-      student({ skills: [{ id: 'sk_sql', name: 'SQL' }] }),
-      criteria({ skillMode: 'ANY', requiredSkillIds: ['sk_js', 'sk_sql'] }),
-      names,
-    );
-
-    expect(checkFor(result, 'skills').status).toBe('PASS');
+    expect(result.matchedSkills).toBe(2);
+    expect(result.totalSkills).toBe(3);
     expect(result.eligible).toBe(true);
   });
 
-  it('reports optional skills separately from required ones', () => {
-    const result = evaluateCandidate(
-      student({
-        skills: [
-          { id: 'sk_js', name: 'JavaScript' },
-          { id: 'sk_go', name: 'Go' },
-        ],
-      }),
-      criteria({ skillMode: 'ALL', requiredSkillIds: ['sk_js'], optionalSkillIds: ['sk_go', 'sk_sql'] }),
-      names,
-    );
+  it('reports zero when the request asks for no skills', () => {
+    const result = evaluateCandidate(complete(), criteria());
 
-    expect(result.matchedSkills).toEqual(['JavaScript', 'Go']);
-    expect(result.missingSkills).toEqual([]);
+    expect(result.matchedSkills).toBe(0);
+    expect(result.totalSkills).toBe(0);
+  });
+
+  it('does not fail a student who has none of the requested skills', () => {
+    const result = evaluateCandidate(complete(), criteria(), new Map(), ['skl_go', 'skl_rust']);
+
+    expect(result.matchedSkills).toBe(0);
     expect(result.eligible).toBe(true);
-  });
-
-  it('skips the skills check when no skills are required', () => {
-    const result = evaluateCandidate(student(), criteria(), names);
-    expect(checkFor(result, 'skills').status).toBe('SKIPPED');
-  });
-});
-
-describe('evaluateCandidate — explainability', () => {
-  it('collects one reason per failed or missing check and none for passing checks', () => {
-    const result = evaluateCandidate(
-      student({
-        education: [
-          education({ level: 'CLASS_10', scoreValue: 80 }),
-          education({
-            level: 'ONGOING',
-            courseId: 'crs_cs',
-            courseName: 'B.Tech CS',
-            passingYear: 2026,
-            scoreValue: 7.5,
-            scoreScale: 10,
-            scoreType: 'CGPA',
-            activeBacklogs: 2,
-          }),
-        ],
-      }),
-      criteria({ minClass10Percentage: 60, maxActiveBacklogs: 0, graduationYears: [2025] }),
-      new Map(),
-    );
-
-    expect(result.eligible).toBe(false);
-    // class10 passes, graduation year fails, backlogs fail -> exactly two reasons.
-    expect(result.reasons).toHaveLength(2);
-    expect(result.reasons.some((reason) => reason.includes('backlog'))).toBe(true);
-    expect(result.reasons.some((reason) => reason.includes('graduation year'))).toBe(true);
-  });
-
-  it('never marks a candidate eligible while a check is MISSING', () => {
-    const result = evaluateCandidate(
-      student({ education: [education({ level: 'CLASS_10', scoreValue: 90 })] }),
-      criteria({ minClass10Percentage: 60, minClass12Percentage: 60 }),
-      new Map(),
-    );
-
-    expect(checkFor(result, 'class10').status).toBe('PASS');
-    expect(checkFor(result, 'class12').status).toBe('MISSING');
-    expect(result.eligible).toBe(false);
-  });
-
-  it('reports the ongoing course and the minor course for display', () => {
-    const result = evaluateCandidate(
-      student({
-        education: [
-          education({ level: 'ONGOING', courseId: 'crs_cs', courseName: 'B.Tech CS', activeBacklogs: 1 }),
-          education({ level: 'MINOR', courseId: 'crs_math', courseName: 'Mathematics' }),
-        ],
-      }),
-      criteria(),
-      new Map(),
-    );
-
-    expect(result.ongoing?.courseName).toBe('B.Tech CS');
-    expect(result.ongoing?.activeBacklogs).toBe(1);
-    expect(result.minorCourseName).toBe('Mathematics');
   });
 });

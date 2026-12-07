@@ -178,7 +178,6 @@ describe('jobCriteriaSchema', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.skillMode).toBe('ALL');
       expect(result.data.allowedCourseIds).toEqual([]);
       expect(result.data.femaleOnly).toBe(false);
       expect(result.data.minClass10Percentage).toBeNull();
@@ -212,11 +211,11 @@ describe('jobCriteriaSchema', () => {
     expect(errorPaths(result)).toContain('minCourseScore');
   });
 
-  it('rejects a skill listed as both required and preferred', () => {
-    const result = jobCriteriaSchema.safeParse({ requiredSkillIds: ['sk_1'], optionalSkillIds: ['sk_1'] });
+  it('accepts a female-only request', () => {
+    const result = jobCriteriaSchema.safeParse({ femaleOnly: true });
 
-    expect(result.success).toBe(false);
-    expect(errorPaths(result)).toContain('optionalSkillIds');
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.femaleOnly).toBe(true);
   });
 });
 

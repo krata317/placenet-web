@@ -431,10 +431,6 @@ export const jobCriteriaSchema = z
     allowedCourseIds: z.array(z.string().min(1)).max(60).default([]),
     graduationYears: z.array(z.coerce.number().int().min(MIN_YEAR).max(MAX_YEAR)).max(15).default([]),
     maxActiveBacklogs: nullableNumber(0, 60, 'Maximum active backlogs'),
-    minExperienceMonths: nullableNumber(0, 600, 'Minimum experience'),
-    skillMode: z.enum(['ALL', 'ANY']).default('ALL'),
-    requiredSkillIds: z.array(z.string().min(1)).max(30).default([]),
-    optionalSkillIds: z.array(z.string().min(1)).max(30).default([]),
     femaleOnly: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
@@ -456,29 +452,22 @@ export const jobCriteriaSchema = z
         message: `Minimum CGPA cannot exceed the ${data.courseScoreScale}-point scale`,
       });
     }
-    const overlap = data.requiredSkillIds.filter((id) => data.optionalSkillIds.includes(id));
-    if (overlap.length > 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['optionalSkillIds'],
-        message: 'A skill cannot be both required and preferred',
-      });
-    }
   });
 
-export const jobRoleSchema = z.object({
-  title: requiredText('Job title', 140),
+/**
+ * A hiring request is one job: one title, one academic bar and one skill list.
+ * The institute reviews it once, shortlists once and dispatches once.
+ */
+export const hiringRequestSchema = z.object({
+  title: requiredText('Job title', 160),
   description: requiredText('Job description', 5000),
   location: optionalText('Location', 160),
   employmentType: z.preprocess(blankToNull, z.enum(['FULL_TIME', 'INTERNSHIP', 'PART_TIME', 'CONTRACT']).nullable()),
   registrationUrl: httpUrlSchema,
-  criteria: jobCriteriaSchema,
-});
-
-export const hiringRequestSchema = z.object({
-  title: requiredText('Request title', 160),
   assessmentInstructions: optionalText('Assessment instructions', 2000),
-  roles: z.array(jobRoleSchema).min(1, 'Add at least one job role').max(10, 'A request can contain at most 10 roles'),
+  criteria: jobCriteriaSchema,
+  // Skills never filter the shortlist; they describe the fit to the student.
+  skillIds: z.array(z.string().min(1)).max(50, 'Select at most 50 skills').default([]),
 });
 
 /** A new request must name the institute it is addressed to. */
@@ -506,17 +495,19 @@ export const dispatchSchema = z.object({
   message: optionalText('Message', 2000),
 });
 
-export const skillCreateSchema = z.object({
-  name: z
-    .string({ required_error: 'Skill name is required' })
+/** A manual announcement. Plain text only, with a hard length cap. */
+export const announcementSchema = z.object({
+  body: z
+    .string({ required_error: 'Write a message' })
     .trim()
-    .min(2, 'Skill name must be at least 2 characters')
-    .max(60, 'Skill name must be at most 60 characters'),
+    .min(1, 'Write a message')
+    .max(2000, 'A message can be at most 2000 characters'),
 });
 
-export const skillUpdateSchema = z.object({
-  name: z.string().trim().min(2, 'Skill name must be at least 2 characters').max(60, 'Skill name must be at most 60 characters').optional(),
-  active: z.boolean().optional(),
+/** The closure handshake: ask, approve or decline. */
+export const closureActionSchema = z.object({
+  action: z.enum(['REQUEST', 'APPROVE', 'DECLINE']),
+  note: optionalText('Note', 500),
 });
 
 export const courseCreateSchema = z.object({
@@ -542,9 +533,5 @@ export const emptyCriteria = (): JobCriteria => ({
   allowedCourseIds: [],
   graduationYears: [],
   maxActiveBacklogs: null,
-  minExperienceMonths: null,
-  skillMode: 'ALL',
-  requiredSkillIds: [],
-  optionalSkillIds: [],
   femaleOnly: false,
 });

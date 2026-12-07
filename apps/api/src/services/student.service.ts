@@ -1,17 +1,19 @@
 import type {
   EducationLevel,
-  NotificationPage,
   ProfileCompletion,
+  RequestGroup,
   ScoreType,
   StudentDashboard,
   StudentProfile,
+  StudentRequest,
 } from '@placenet/shared';
 import { studentRepository } from '../repositories/student.repository';
 import { skillRepository } from '../repositories/skill.repository';
 import { instituteRepository } from '../repositories/institute.repository';
 import { accountRepository } from '../repositories/account.repository';
 import { courseService } from './course.service';
-import { shortlistRepository } from '../repositories/shortlist.repository';
+import { announcementRepository } from '../repositories/announcement.repository';
+import { requestRepository } from '../repositories/request.repository';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { invalidateUser } from '../lib/userCache';
 
@@ -260,21 +262,9 @@ export const studentService = {
   async setSkills(studentId: string, instituteId: string, skillIds: string[]): Promise<StudentProfile> {
     const unique = [...new Set(skillIds)];
     if (unique.length > 0) {
-      const skills = await skillRepository.findManyByIds(unique, instituteId);
+      const skills = await skillRepository.findManyByIds(unique);
       if (skills.length !== unique.length) {
-        throw badRequest('Some of those skills are no longer available.');
-      }
-      // A skill the institute has since deactivated may stay on a profile that
-      // already had it, so a student is never trapped by a checkbox that is no
-      // longer shown. Adding a deactivated skill that was not already selected
-      // is still refused.
-      const existing = await studentRepository.getProfile(studentId, instituteId);
-      const alreadyLinked = new Set((existing?.skills ?? []).map((skill) => skill.id));
-      const newlyAddedInactive = skills.filter((skill) => !skill.active && !alreadyLinked.has(skill.id));
-      if (newlyAddedInactive.length > 0) {
-        throw badRequest(
-          `These skills are no longer offered: ${newlyAddedInactive.map((skill) => skill.name).join(', ')}`,
-        );
+        throw badRequest('Some of those skills are no longer in the catalogue.');
       }
     }
     await studentRepository.setSkills(studentId, instituteId, unique);
@@ -283,38 +273,49 @@ export const studentService = {
 
   async dashboard(studentId: string, instituteId: string): Promise<StudentDashboard> {
     const profile = await this.getProfile(studentId, instituteId);
-    const [unreadNotifications, recentNotifications, totalNotifications] = await Promise.all([
-      shortlistRepository.countUnread(studentId, instituteId),
-      shortlistRepository.recentForStudent(studentId, instituteId, 4),
-      shortlistRepository.countForStudent(studentId, instituteId),
+    const [unreadAnnouncements, active, closed] = await Promise.all([
+      announcementRepository.unreadForAccount(studentId),
+      requestRepository.listForStudent(studentId, instituteId, 'ACTIVE'),
+      requestRepository.listForStudent(studentId, instituteId, 'CLOSED'),
     ]);
 
     return {
       profile,
       completion: calculateCompletion(profile),
-      unreadNotifications,
-      recentNotifications,
-      totalNotifications,
+      unreadAnnouncements,
+      activeRequests: active.length,
+      closedRequests: closed.length,
     };
   },
 
-  async listNotifications(
-    studentId: string,
-    instituteId: string,
-    page: number,
-    pageSize: number,
-    unreadOnly = false,
-  ): Promise<NotificationPage> {
-    const [items, total, unread] = await Promise.all([
-      shortlistRepository.listForStudent(studentId, instituteId, page, pageSize, unreadOnly),
-      shortlistRepository.countForStudent(studentId, instituteId, unreadOnly),
-      shortlistRepository.countUnread(studentId, instituteId),
-    ]);
-    return { items, total, page, pageSize, unread };
-  },
+  /**
+   * The requests a student was shortlisted for. Each one carries the skill
+   * comparison the dashboard shows: what the recruiter asked for, and how many
+   * of those skills the student has. It never changes eligibility.
+   */
+  async requests(studentId: string, instituteId: string, group: RequestGroup | null): Promise<StudentRequest[]> {
+    const profile = await this.getProfile(studentId, instituteId);
+    const owned = new Set(profile.skills.map((skill) => skill.id));
 
-  async markNotificationRead(studentId: string, instituteId: string, notificationId: string): Promise<void> {
-    const updated = await shortlistRepository.markRead(studentId, instituteId, notificationId);
-    if (!updated) throw notFound("We couldn't find that notification.");
+    const requests = await requestRepository.listForStudent(studentId, instituteId, group);
+    const channels = await announcementRepository.channelsForRequests(
+      requests.map((request) => request.id),
+      studentId,
+    );
+
+    return requests.map((request) => {
+      const matched = request.skills.filter((skill) => owned.has(skill.id)).length;
+      const total = request.skills.length;
+      return {
+        ...request,
+        channels: channels.get(request.id) ?? [],
+        skillMatch: {
+          skills: request.skills.map((skill) => ({ ...skill, matched: owned.has(skill.id) })),
+          matched,
+          total,
+          percent: total === 0 ? null : Math.round((matched / total) * 100),
+        },
+      };
+    });
   },
 };

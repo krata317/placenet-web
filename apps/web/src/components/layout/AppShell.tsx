@@ -56,13 +56,10 @@ const NavRow = ({ item }: { item: NavItem }) => (
 export const AppShell = ({
   roleLabel,
   navItems,
-  sectionAliases,
   children,
 }: {
   roleLabel: string;
   navItems: NavItem[];
-  /** Paths that belong to a nav section without sharing its URL prefix. */
-  sectionAliases?: Record<string, string>;
   children: ReactNode;
 }) => {
   const { user } = useCurrentUser();
@@ -75,17 +72,12 @@ export const AppShell = ({
   }, [location.pathname]);
 
   const currentSection = useMemo(() => {
-    const alias = Object.entries(sectionAliases ?? {})
-      .sort((a, b) => b[0].length - a[0].length)
-      .find(([prefix]) => location.pathname === prefix || location.pathname.startsWith(`${prefix}/`));
-    if (alias) return alias[1];
-
     const settings = { to: settingsPath(user?.role), label: 'Settings' };
     const match = [...navItems, settings]
       .sort((a, b) => b.to.length - a.to.length)
       .find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
     return match?.label ?? roleLabel;
-  }, [location.pathname, navItems, roleLabel, sectionAliases, user?.role]);
+  }, [location.pathname, navItems, roleLabel, user?.role]);
 
   // The header and the sidebar footer identify the workspace: an institute
   // shows its institute, everyone else shows their own name.

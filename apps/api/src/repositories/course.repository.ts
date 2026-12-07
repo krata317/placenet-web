@@ -21,7 +21,7 @@ interface CourseQueryRow {
 const COURSE_QUERY = `
   SELECT c.id, c.name, c.name_key, c.active, c.created_at, c.updated_at,
          ((SELECT count(*)::int FROM educations e WHERE e.course_id = c.id)
-          + (SELECT count(*)::int FROM job_roles j WHERE j.criteria -> 'allowedCourseIds' ? c.id)) AS usage_count
+          + (SELECT count(*)::int FROM hiring_requests h WHERE h.criteria -> 'allowedCourseIds' ? c.id)) AS usage_count
     FROM courses c
    WHERE c.institute_id = $1
      AND ($2::text IS NULL OR c.id = $2)

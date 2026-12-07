@@ -39,7 +39,7 @@ async function closeOpenRequests(
   for (const request of open) {
     await tx.execute(
       `UPDATE hiring_requests
-          SET status = 'REJECTED', review_note = $2, reviewed_at = $3, updated_at = $3
+          SET status = 'REJECTED', review_note = $2, reviewed_at = $3, updated_at = $3, closed_at = $3
         WHERE id = $1`,
       [request.id, note, now],
     );
@@ -48,10 +48,11 @@ async function closeOpenRequests(
        VALUES ($1, $2, 'REQUEST_REJECTED', $3, 'REJECTED', $4, 'SYSTEM', NULL, $5)`,
       [newId('rev'), request.id, request.status, note, now],
     );
-    await tx.execute("UPDATE job_roles SET status = 'REJECTED', updated_at = $2 WHERE request_id = $1", [
-      request.id,
-      now,
-    ]);
+    // The conversation closes with the request; it expires 90 days later.
+    await tx.execute(
+      'UPDATE announcement_channels SET closed_at = $2 WHERE request_id = $1 AND closed_at IS NULL',
+      [request.id, now],
+    );
   }
 }
 
@@ -72,15 +73,8 @@ async function clearStudentRecords(tx: Db, studentIds: string[]): Promise<void> 
   await tx.execute('DELETE FROM educations WHERE student_id = ANY($1::text[])', [studentIds]);
   await tx.execute('DELETE FROM experiences WHERE student_id = ANY($1::text[])', [studentIds]);
   await tx.execute('DELETE FROM student_skills WHERE student_id = ANY($1::text[])', [studentIds]);
-  // The notification half of a shortlist goes with the student; the row itself
-  // stays so the institute's recipient count remains accurate.
-  await tx.execute(
-    `UPDATE shortlists
-        SET notification_title = NULL, notification_message = NULL, notification_created_at = NULL,
-            notification_read_at = NULL, notification_sent_by = NULL
-      WHERE student_id = ANY($1::text[])`,
-    [studentIds],
-  );
+  // The shortlist row stays so the institute's recipient count remains accurate;
+  // it simply points at a student with no name or email any more.
 }
 
 async function anonymiseStudents(tx: Db, studentIds: string[], now: string): Promise<void> {
@@ -424,12 +418,14 @@ export const deletionRepository = {
       // Administrator accounts have no historical value: remove them outright.
       await tx.execute('DELETE FROM accounts WHERE id = ANY($1::text[])', [accountIds]);
 
-      // The shortlist rows are the notifications; with the institute gone there
-      // is nobody left to read them.
+      // With the institute gone there is nobody left to read its conversations,
+      // so they go immediately rather than waiting out the 90-day window.
+      await tx.execute(
+        'DELETE FROM announcement_channels WHERE request_id IN (SELECT id FROM hiring_requests WHERE institute_id = $1)',
+        [instituteId],
+      );
       await tx.execute('DELETE FROM shortlists WHERE institute_id = $1', [instituteId]);
-      // The skill catalogue is institute configuration, so it goes too. Historical
-      // roles keep their criteria JSON; the skill ids simply stop resolving.
-      await tx.execute('DELETE FROM skills WHERE institute_id = $1', [instituteId]);
+      // Skills are global now: the catalogue is not the institute's to delete.
 
       await tx.execute(
         `UPDATE institutes

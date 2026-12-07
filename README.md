@@ -15,27 +15,28 @@ Placenet replaces that with one record everyone can see:
 
 - **Recruiters** know exactly where each request stands.
 - **Placement teams** review, approve and shortlist without chasing anyone.
-- **Students** hear about the roles they are actually being put forward for.
+- **Students** hear about the jobs they are actually being put forward for.
 
 Nothing reaches a student until the placement team confirms it.
 
 ## Built for three sides of the table
 
 ### Students
-One profile for academics, skills and experience. Students join with their
-institute code and a registration number; the placement team approves the
-request before the account opens. They see live feedback on what is missing, and
-a notification whenever they are shortlisted for a role.
+One profile for academics, skills and experience. Students pick their institute
+and send a join request; the placement team approves it before the account
+opens. They see live feedback on what is missing, and every request they are
+shortlisted for appears in their Requests tab with the placement cell's
+announcements.
 
 ### Recruiters
 One account for every campus. Send a structured request to as many institutes as
-you like, with clear criteria per role, and follow each one from review to
-shortlist.
+you like, with clear academic criteria, and follow each one from review to
+shortlist in a conversation with the placement cell.
 
 ### Institutes
 A placement workspace with a verified institute profile, a join-request queue, a
-shared student directory ordered by registration number, a skill catalogue and a
-complete record of every decision.
+shared student directory ordered by registration number, a course catalogue and
+a complete record of every decision.
 
 ## How a round works
 
@@ -43,8 +44,9 @@ complete record of every decision.
    and recruiters confirm a company mailbox. Both requests go to the Placenet
    administrator, who approves or declines them. Students pick a registered
    institute and ask its placement team to let them in.
-2. **Requested** — a recruiter picks the institutes and roles, with the criteria
-   that actually matter: course, scores, backlogs, skills.
+2. **Requested** — a recruiter picks an institute and a job, with the criteria
+   that actually matter: course, scores, backlogs, and the skills they hope to
+   find.
 3. **Reviewed** — the placement team approves the request, asks for changes, or
    declines. Every decision is dated and attributed.
 4. **Shortlisted** — eligible students are compared side by side. The final list

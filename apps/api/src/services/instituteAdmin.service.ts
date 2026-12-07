@@ -1,45 +1,44 @@
 import type {
+  HiringRequest,
   InstituteStats,
   InstituteStudentDetail,
   InstituteStudentListItem,
   Paginated,
-  RequestStatus,
+  RequestGroup,
 } from '@placenet/shared';
 import { rollNumberKey } from '@placenet/shared';
 import { studentRepository } from '../repositories/student.repository';
 import { requestRepository } from '../repositories/request.repository';
 import { shortlistRepository } from '../repositories/shortlist.repository';
-import { skillRepository } from '../repositories/skill.repository';
 import { courseRepository } from '../repositories/course.repository';
+import { announcementRepository } from '../repositories/announcement.repository';
 import { onboardingRepository } from '../repositories/onboarding.repository';
 import { calculateCompletion } from './student.service';
 import { conflict, notFound } from '../lib/errors';
 
 export const instituteAdminService = {
   /** Every count is scoped to the administrator's own institute. */
-  async stats(instituteId: string): Promise<InstituteStats> {
-    const [students, studentsLeaving, skills, courses, requestsAwaitingReview, approvedRequests, notificationsSent, dispatches, pendingOnboarding] =
+  async stats(instituteId: string, accountId: string): Promise<InstituteStats> {
+    const [students, studentsLeaving, courses, requestsAwaitingReview, approvedRequests, activeRequests, unreadAnnouncements, pendingOnboarding] =
       await Promise.all([
         studentRepository.count(instituteId, { q: '' }),
         studentRepository.countLeaving(instituteId),
-        skillRepository.countAll(instituteId),
         courseRepository.countAll(instituteId),
         requestRepository.countForInstitute(instituteId, 'SUBMITTED'),
         requestRepository.countForInstitute(instituteId, 'APPROVED'),
-        shortlistRepository.countNotifications(instituteId),
-        shortlistRepository.countDispatchedRoles(instituteId),
+        requestRepository.countActiveForInstitute(instituteId),
+        announcementRepository.unreadForAccount(accountId),
         onboardingRepository.countPending(instituteId),
       ]);
 
     return {
       students,
       studentsLeaving,
-      skills,
       courses,
       requestsAwaitingReview,
       approvedRequests,
-      notificationsSent,
-      dispatches,
+      activeRequests,
+      unreadAnnouncements,
       pendingOnboarding,
     };
   },
@@ -111,7 +110,7 @@ export const instituteAdminService = {
         },
         completion: { percent: 0, completed: 0, total: 0, missing: [] },
         shortlistHistory: [],
-        notificationCount: 0,
+        shortlistCount: 0,
         pendingDeletion: true,
         deletionScheduledAt: pending.deletionScheduledAt,
         deletionRequestedByName: pending.deletionRequestedByName,
@@ -119,7 +118,7 @@ export const instituteAdminService = {
       };
     }
 
-    const [history, notifications] = await Promise.all([
+    const [history, shortlisted] = await Promise.all([
       studentRepository.shortlistHistory(studentId, instituteId),
       shortlistRepository.countForStudent(studentId, instituteId),
     ]);
@@ -127,7 +126,7 @@ export const instituteAdminService = {
       profile,
       completion: calculateCompletion(profile),
       shortlistHistory: history,
-      notificationCount: notifications,
+      shortlistCount: shortlisted,
       pendingDeletion: false,
       deletionScheduledAt: null,
       deletionRequestedByName: null,
@@ -135,8 +134,13 @@ export const instituteAdminService = {
     };
   },
 
-  async listRequests(instituteId: string, filters: { status: RequestStatus | null; q: string }) {
-    return requestRepository.listForInstitute(instituteId, { ...filters, q: filters.q.trim().toLowerCase() });
+  async listRequests(instituteId: string, accountId: string, group: RequestGroup | null, q: string): Promise<HiringRequest[]> {
+    const requests = await requestRepository.listForInstitute(instituteId, group, q.trim().toLowerCase());
+    const channels = await announcementRepository.channelsForRequests(
+      requests.map((request) => request.id),
+      accountId,
+    );
+    return requests.map((request) => ({ ...request, channels: channels.get(request.id) ?? [] }));
   },
 
   /** Corrects a registration number on an active student. */
@@ -153,9 +157,5 @@ export const instituteAdminService = {
 
     const updated = await studentRepository.updateRollNumber(studentId, instituteId, rollNumber.trim(), key);
     if (!updated) throw notFound("We couldn't find that student.");
-  },
-
-  async listDispatches(instituteId: string) {
-    return shortlistRepository.listDispatches(instituteId);
   },
 };

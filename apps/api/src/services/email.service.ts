@@ -122,7 +122,6 @@ export const emailService = {
     instituteName: string;
     recruiterName: string;
     requestTitle: string;
-    roleCount: number;
     requestId: string;
   }): Promise<void> {
     await deliverOptional(
@@ -132,7 +131,6 @@ export const emailService = {
         instituteName: params.instituteName,
         recruiterName: params.recruiterName,
         requestTitle: params.requestTitle,
-        roleCount: params.roleCount,
         link: `${env.appBaseUrl}/institute/requests/${params.requestId}`,
       }),
       'institute-new-request',
@@ -203,7 +201,7 @@ export const emailService = {
         instituteName: params.instituteName,
         message: params.message,
         registrationUrl: params.registrationUrl,
-        link: `${env.appBaseUrl}/student/notifications`,
+        link: `${env.appBaseUrl}/student/requests`,
       }),
       'student-shortlist',
     );

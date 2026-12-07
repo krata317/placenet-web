@@ -1,88 +1,65 @@
-import type { JobCriteria, RequestStatus } from '@placenet/shared';
-import { requestRepository, type RequestWithRoles, type RoleInput } from '../repositories/request.repository';
+import type { HiringRequest, JobCriteria, RequestGroup, RequestStatus, SkillOption } from '@placenet/shared';
+import { requestRepository, type RequestInput } from '../repositories/request.repository';
 import { skillRepository } from '../repositories/skill.repository';
 import { courseRepository } from '../repositories/course.repository';
 import { instituteRepository } from '../repositories/institute.repository';
 import { accountRepository } from '../repositories/account.repository';
+import { announcementRepository } from '../repositories/announcement.repository';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { canEdit, canSubmit, requiresNote, resolveReviewTransition, statusText, type ReviewAction } from './requestWorkflow';
 import { emailService } from './email.service';
 
-export interface RequestInput {
+export interface RequestBody {
   title: string;
+  description: string;
+  location: string | null;
+  employmentType: string | null;
+  registrationUrl: string;
   assessmentInstructions: string | null;
-  roles: {
-    title: string;
-    description: string;
-    location: string | null;
-    employmentType: string | null;
-    registrationUrl: string;
-    criteria: JobCriteria;
-  }[];
+  criteria: JobCriteria;
+  skillIds: string[];
 }
-
-const toRoleInputs = (input: RequestInput): RoleInput[] =>
-  input.roles.map((role) => ({
-    title: role.title,
-    description: role.description,
-    location: role.location,
-    employmentType: role.employmentType,
-    registrationUrl: role.registrationUrl,
-    criteria: role.criteria,
-  }));
 
 /**
  * A recruiter asks for a minimum score; the score system itself is the
- * institute's. Filling it here means every role addressed to one institute is
- * measured in the same units, and the client never has to know the scale.
+ * institute's. Filling it here means every request addressed to one institute
+ * is measured in the same units, and the client never has to know the scale.
  */
 function applyInstituteScoring(
   institute: { scoreType: 'PERCENTAGE' | 'CGPA'; scoreScale: number | null },
-  roles: RoleInput[],
-): RoleInput[] {
-  return roles.map((role) => {
-    const value = role.criteria.minCourseScore;
-    if (value === null) {
-      return { ...role, criteria: { ...role.criteria, courseScoreType: null, courseScoreScale: null } };
+  criteria: JobCriteria,
+): JobCriteria {
+  const value = criteria.minCourseScore;
+  if (value === null) {
+    return { ...criteria, courseScoreType: null, courseScoreScale: null };
+  }
+  if (institute.scoreType === 'PERCENTAGE' && value > 100) {
+    throw badRequest('A minimum percentage cannot be more than 100');
+  }
+  if (institute.scoreType === 'CGPA') {
+    if (!institute.scoreScale) {
+      throw badRequest('This institute has not set a CGPA scale yet, so a minimum CGPA cannot be checked.');
     }
-    if (institute.scoreType === 'PERCENTAGE' && value > 100) {
-      throw badRequest('A minimum percentage cannot be more than 100');
+    if (value > institute.scoreScale) {
+      throw badRequest(`A minimum CGPA cannot be more than ${institute.scoreScale} at this institute`);
     }
-    if (institute.scoreType === 'CGPA') {
-      if (!institute.scoreScale) {
-        throw badRequest('This institute has not set a CGPA scale yet, so a minimum CGPA cannot be checked.');
-      }
-      if (value > institute.scoreScale) {
-        throw badRequest(`A minimum CGPA cannot be more than ${institute.scoreScale} at this institute`);
-      }
-    }
-    return {
-      ...role,
-      criteria: {
-        ...role.criteria,
-        courseScoreType: institute.scoreType,
-        courseScoreScale: institute.scoreType === 'CGPA' ? institute.scoreScale : null,
-      },
-    };
-  });
+  }
+  return {
+    ...criteria,
+    courseScoreType: institute.scoreType,
+    courseScoreScale: institute.scoreType === 'CGPA' ? institute.scoreScale : null,
+  };
 }
 
-async function validateCatalogue(instituteId: string, roles: RoleInput[]): Promise<void> {
-  const ids = [...new Set(roles.flatMap((role) => [...role.criteria.requiredSkillIds, ...role.criteria.optionalSkillIds]))];
-  if (ids.length > 0) {
-    const skills = await skillRepository.findManyByIds(ids, instituteId);
-    const found = new Set(skills.map((skill) => skill.id));
-    const unknown = ids.filter((id) => !found.has(id));
-    if (unknown.length > 0) {
-      throw badRequest('Some of those skills are no longer available.');
-    }
-    const inactive = skills.filter((skill) => !skill.active);
-    if (inactive.length > 0) {
-      throw badRequest(`These skills are no longer offered by the institute: ${inactive.map((skill) => skill.name).join(', ')}`);
+async function validateCatalogue(instituteId: string, criteria: JobCriteria, skillIds: string[]): Promise<void> {
+  if (skillIds.length > 0) {
+    const skills = await skillRepository.findManyByIds(skillIds);
+    if (skills.length !== new Set(skillIds).size) {
+      throw badRequest('Some of those skills are no longer in the catalogue.');
     }
   }
 
-  const courseIds = [...new Set(roles.flatMap((role) => role.criteria.allowedCourseIds))];
+  const courseIds = [...new Set(criteria.allowedCourseIds)];
   if (courseIds.length === 0) return;
 
   const courses = await courseRepository.findManyByIds(courseIds, instituteId);
@@ -97,8 +74,10 @@ async function validateCatalogue(instituteId: string, roles: RoleInput[]): Promi
   }
 }
 
+const systemLine = (note: string | null): string => (note ? `\n\nNote: ${note}` : '');
+
 /** Emails are best effort: they must never undo a committed database change. */
-async function notifyInstituteOfSubmission(request: RequestWithRoles): Promise<void> {
+async function notifyInstituteOfSubmission(request: HiringRequest): Promise<void> {
   try {
     const admin = await accountRepository.findAdminForInstitute(request.instituteId);
     // A missing name means the counterparty has been deleted; there is nobody to tell.
@@ -109,7 +88,6 @@ async function notifyInstituteOfSubmission(request: RequestWithRoles): Promise<v
       instituteName: request.instituteName,
       recruiterName: request.recruiterName,
       requestTitle: request.title,
-      roleCount: request.roles.length,
       requestId: request.id,
     });
   } catch {
@@ -117,7 +95,7 @@ async function notifyInstituteOfSubmission(request: RequestWithRoles): Promise<v
   }
 }
 
-async function notifyRecruiterOfSubmission(request: RequestWithRoles): Promise<void> {
+async function notifyRecruiterOfSubmission(request: HiringRequest): Promise<void> {
   try {
     const recruiter = await accountRepository.findById('RECRUITER', request.recruiterId);
     if (!recruiter || !request.instituteName || !request.recruiterName) return;
@@ -134,26 +112,51 @@ async function notifyRecruiterOfSubmission(request: RequestWithRoles): Promise<v
   }
 }
 
-export const requestService = {
-  async create(recruiterId: string, input: RequestInput & { instituteId: string }, submit: boolean): Promise<RequestWithRoles> {
-    if (input.roles.length === 0) {
-      throw badRequest('A hiring request needs at least one job role');
-    }
+/** Opens the recruiter <-> institute conversation and writes the first line. */
+async function openConversation(request: HiringRequest, body: string): Promise<void> {
+  const channelId = await announcementRepository.openRecruiterChannel(
+    request.id,
+    request.recruiterId,
+    request.instituteId,
+  );
+  await announcementRepository.post(channelId, null, 'SYSTEM', body);
+}
 
+const toRequestInput = (body: RequestBody, criteria: JobCriteria): RequestInput => ({
+  title: body.title,
+  description: body.description,
+  location: body.location,
+  employmentType: body.employmentType,
+  registrationUrl: body.registrationUrl,
+  assessmentInstructions: body.assessmentInstructions,
+  criteria,
+});
+
+/** Attaches the channels this viewer can see to a page of requests. */
+async function withChannels(requests: HiringRequest[], accountId: string): Promise<HiringRequest[]> {
+  if (requests.length === 0) return requests;
+  const map = await announcementRepository.channelsForRequests(
+    requests.map((request) => request.id),
+    accountId,
+  );
+  return requests.map((request) => ({ ...request, channels: map.get(request.id) ?? [] }));
+}
+
+export const requestService = {
+  async create(recruiterId: string, input: RequestBody & { instituteId: string }, submit: boolean): Promise<HiringRequest> {
     const institute = await instituteRepository.findById(input.instituteId);
     if (!institute || !institute.active) {
       throw badRequest('Choose a registered institute for this request.');
     }
 
-    const roles = applyInstituteScoring(institute, toRoleInputs(input));
-    await validateCatalogue(institute.id, roles);
+    const criteria = applyInstituteScoring(institute, input.criteria);
+    await validateCatalogue(institute.id, criteria, input.skillIds);
 
     const requestId = await requestRepository.create({
       recruiterId,
       instituteId: institute.id,
-      title: input.title,
-      assessmentInstructions: input.assessmentInstructions,
-      roles,
+      data: toRequestInput(input, criteria),
+      skillIds: input.skillIds,
       status: submit ? 'SUBMITTED' : 'DRAFT',
     });
 
@@ -161,15 +164,19 @@ export const requestService = {
     if (!created) throw notFound('Hiring request could not be loaded after creation');
 
     if (submit) {
+      await openConversation(
+        created,
+        `${created.recruiterName ?? 'The recruiter'} sent this request to ${created.instituteName ?? 'the institute'}.`,
+      );
       await notifyInstituteOfSubmission(created);
       await notifyRecruiterOfSubmission(created);
     }
 
-    return created;
+    return withChannels([created], recruiterId).then((items) => items[0]);
   },
 
   /** Saves the edits. The caller re-reads the request, because submitting it is a separate step. */
-  async update(recruiterId: string, requestId: string, input: RequestInput): Promise<void> {
+  async update(recruiterId: string, requestId: string, input: RequestBody): Promise<void> {
     const existing = await requestRepository.getForRecruiter(requestId, recruiterId);
     if (!existing) throw notFound("We couldn't find that request.");
     if (existing.instituteDeleted) {
@@ -178,25 +185,21 @@ export const requestService = {
     if (!canEdit(existing.status)) {
       throw conflict(`This request is ${statusText(existing.status)} and can no longer be edited`);
     }
-    if (input.roles.length === 0) {
-      throw badRequest('A hiring request needs at least one job role');
-    }
 
     const institute = await instituteRepository.findById(existing.instituteId);
-    if (!institute) throw badRequest("That institute is no longer available.");
-    const roles = applyInstituteScoring(institute, toRoleInputs(input));
-    await validateCatalogue(existing.instituteId, roles);
+    if (!institute) throw badRequest('That institute is no longer available.');
+
+    const criteria = applyInstituteScoring(institute, input.criteria);
+    await validateCatalogue(existing.instituteId, criteria, input.skillIds);
     await requestRepository.update({
       requestId,
       recruiterId,
-      title: input.title,
-      assessmentInstructions: input.assessmentInstructions,
-      roles,
-      status: existing.status,
+      data: toRequestInput(input, criteria),
+      skillIds: input.skillIds,
     });
   },
 
-  async submit(recruiterId: string, requestId: string): Promise<RequestWithRoles> {
+  async submit(recruiterId: string, requestId: string): Promise<HiringRequest> {
     const existing = await requestRepository.getForRecruiter(requestId, recruiterId);
     if (!existing) throw notFound("We couldn't find that request.");
     if (existing.instituteDeleted) {
@@ -205,27 +208,28 @@ export const requestService = {
     if (!canSubmit(existing.status)) {
       throw conflict(`This request is already ${statusText(existing.status)}`);
     }
-    const roleCount = await requestRepository.countRolesForRequest(requestId);
-    if (roleCount === 0) {
-      throw badRequest('Add at least one job role before submitting');
-    }
 
     await requestRepository.submit({ requestId, recruiterId, previousStatus: existing.status });
 
     const updated = await requestRepository.getForRecruiter(requestId, recruiterId);
     if (!updated) throw notFound("We couldn't find that request.");
 
+    if (existing.status === 'CHANGES_REQUESTED') {
+      await openConversation(updated, `${updated.recruiterName ?? 'The recruiter'} updated the request and sent it again.`);
+    } else {
+      await openConversation(
+        updated,
+        `${updated.recruiterName ?? 'The recruiter'} sent this request to ${updated.instituteName ?? 'the institute'}.`,
+      );
+    }
     await notifyInstituteOfSubmission(updated);
     await notifyRecruiterOfSubmission(updated);
-    return updated;
+    return withChannels([updated], recruiterId).then((items) => items[0]);
   },
 
   async remove(recruiterId: string, requestId: string): Promise<void> {
     const existing = await requestRepository.getForRecruiter(requestId, recruiterId);
     if (!existing) throw notFound("We couldn't find that request.");
-    if (existing.instituteDeleted) {
-      throw conflict('This institute no longer exists on the platform, so the request is read-only.');
-    }
     if (existing.status !== 'DRAFT') {
       throw conflict('Only draft requests can be deleted');
     }
@@ -239,7 +243,7 @@ export const requestService = {
     requestId: string,
     action: ReviewAction,
     note: string | null,
-  ): Promise<RequestWithRoles> {
+  ): Promise<HiringRequest> {
     const existing = await requestRepository.getForInstitute(requestId, instituteId);
     if (!existing) throw notFound("We couldn't find that request.");
     if (existing.recruiterDeleted) {
@@ -247,9 +251,7 @@ export const requestService = {
     }
 
     const resolved = resolveReviewTransition(action, existing.status);
-    if (!resolved.ok) {
-      throw conflict(resolved.reason);
-    }
+    if (!resolved.ok) throw conflict(resolved.reason);
     if (requiresNote(action) && !note) {
       throw badRequest(
         action === 'REJECT'
@@ -271,6 +273,33 @@ export const requestService = {
     const updated = await requestRepository.getForInstitute(requestId, instituteId);
     if (!updated) throw notFound("We couldn't find that request.");
 
+    // The decision is also the first thing the recruiter reads in the chat.
+    const channelId = await announcementRepository.openRecruiterChannel(requestId, updated.recruiterId, instituteId);
+    const instituteLabel = updated.instituteName ?? 'The placement cell';
+    if (action === 'APPROVE') {
+      await announcementRepository.post(
+        channelId,
+        null,
+        'SYSTEM',
+        `${instituteLabel} approved this request. Shortlisting is now open.`,
+      );
+    } else if (action === 'REJECT') {
+      await announcementRepository.post(
+        channelId,
+        null,
+        'SYSTEM',
+        `${instituteLabel} rejected this request.${systemLine(note)}`,
+      );
+      await announcementRepository.closeForRequest(requestId);
+    } else {
+      await announcementRepository.post(
+        channelId,
+        null,
+        'SYSTEM',
+        `${instituteLabel} asked for changes.${systemLine(note)}`,
+      );
+    }
+
     try {
       const recruiter = await accountRepository.findById('RECRUITER', updated.recruiterId);
       if (recruiter && updated.instituteName) {
@@ -288,22 +317,55 @@ export const requestService = {
       // Logged inside the email service.
     }
 
-    return updated;
+    return withChannels([updated], adminId).then((items) => items[0]);
   },
 
-  async listForRecruiter(recruiterId: string, status: RequestStatus | null): Promise<RequestWithRoles[]> {
-    return requestRepository.listForRecruiter(recruiterId, { status });
+  async listForRecruiter(recruiterId: string, group: RequestGroup | null): Promise<HiringRequest[]> {
+    return withChannels(await requestRepository.listForRecruiter(recruiterId, group), recruiterId);
   },
 
-  async getForInstitute(requestId: string, instituteId: string): Promise<RequestWithRoles> {
+  async listForInstitute(
+    instituteId: string,
+    accountId: string,
+    group: RequestGroup | null,
+    q = '',
+  ): Promise<HiringRequest[]> {
+    return withChannels(await requestRepository.listForInstitute(instituteId, group, q.trim().toLowerCase()), accountId);
+  },
+
+  async listForStudent(studentId: string, instituteId: string, group: RequestGroup | null): Promise<HiringRequest[]> {
+    return withChannels(await requestRepository.listForStudent(studentId, instituteId, group), studentId);
+  },
+
+  async getForInstitute(requestId: string, instituteId: string, accountId: string): Promise<HiringRequest> {
+    const request = await requestRepository.getForInstitute(requestId, instituteId);
+    if (!request) throw notFound("We couldn't find that request.");
+    return withChannels([request], accountId).then((items) => items[0]);
+  },
+
+  async getForRecruiter(requestId: string, recruiterId: string): Promise<HiringRequest> {
+    const request = await requestRepository.getForRecruiter(requestId, recruiterId);
+    if (!request) throw notFound("We couldn't find that request.");
+    return withChannels([request], recruiterId).then((items) => items[0]);
+  },
+
+  async getForStudent(requestId: string, studentId: string, instituteId: string): Promise<HiringRequest> {
+    const request = await requestRepository.getForStudent(requestId, studentId, instituteId);
+    if (!request) throw notFound("We couldn't find that request.");
+    return withChannels([request], studentId).then((items) => items[0]);
+  },
+
+  /** Used by the shortlist page header, without the channel lookup. */
+  async requireForInstitute(requestId: string, instituteId: string): Promise<HiringRequest> {
     const request = await requestRepository.getForInstitute(requestId, instituteId);
     if (!request) throw notFound("We couldn't find that request.");
     return request;
   },
 
-  async getForRecruiter(requestId: string, recruiterId: string): Promise<RequestWithRoles> {
-    const request = await requestRepository.getForRecruiter(requestId, recruiterId);
-    if (!request) throw notFound("We couldn't find that request.");
-    return request;
+  /** Skills of a request, resolved for the compare view. */
+  async skillOptions(request: HiringRequest): Promise<SkillOption[]> {
+    return request.skills;
   },
+
+  statusLabel: (status: RequestStatus): string => statusText(status),
 };

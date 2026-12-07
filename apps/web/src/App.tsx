@@ -18,17 +18,15 @@ import { UnauthorizedPage } from '@/pages/UnauthorizedPage';
 import { ScheduledDeletionPage } from '@/pages/ScheduledDeletionPage';
 import { StudentDashboardPage } from '@/pages/student/StudentDashboardPage';
 import { StudentProfilePage } from '@/pages/student/StudentProfilePage';
-import { StudentNotificationsPage } from '@/pages/student/StudentNotificationsPage';
+import { StudentRequestsPage } from '@/pages/student/StudentRequestsPage';
 import { InstituteDashboardPage } from '@/pages/institute/InstituteDashboardPage';
 import { InstituteOnboardingPage } from '@/pages/institute/InstituteOnboardingPage';
 import { InstituteStudentsPage } from '@/pages/institute/InstituteStudentsPage';
 import { InstituteStudentDetailPage } from '@/pages/institute/InstituteStudentDetailPage';
-import { InstituteSkillsPage } from '@/pages/institute/InstituteSkillsPage';
 import { InstituteCoursesPage } from '@/pages/institute/InstituteCoursesPage';
 import { InstituteRequestsPage } from '@/pages/institute/InstituteRequestsPage';
 import { InstituteRequestDetailPage } from '@/pages/institute/InstituteRequestDetailPage';
-import { InstituteRoleCandidatesPage } from '@/pages/institute/InstituteRoleCandidatesPage';
-import { InstituteDispatchesPage } from '@/pages/institute/InstituteDispatchesPage';
+import { InstituteShortlistPage } from '@/pages/institute/InstituteShortlistPage';
 import { RecruiterDashboardPage } from '@/pages/recruiter/RecruiterDashboardPage';
 import { RecruiterProfilePage } from '@/pages/recruiter/RecruiterProfilePage';
 import { RecruiterRequestsPage } from '@/pages/recruiter/RecruiterRequestsPage';
@@ -37,6 +35,7 @@ import { RecruiterRequestDetailPage } from '@/pages/recruiter/RecruiterRequestDe
 import { StudentSetupPage } from '@/pages/student/StudentSetupPage';
 import { InstituteSetupPage } from '@/pages/institute/InstituteSetupPage';
 import { RecruiterSetupPage } from '@/pages/recruiter/RecruiterSetupPage';
+import { AnnouncementPage } from '@/pages/announcements/AnnouncementPage';
 import { AdminLoginPage } from '@/pages/admin/AdminLoginPage';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
 import { AdminRequestsPage } from '@/pages/admin/AdminRequestsPage';
@@ -172,7 +171,8 @@ export const App = () => (
       >
         <Route index element={<StudentDashboardPage />} />
         <Route path="profile" element={<StudentProfilePage />} />
-        <Route path="notifications" element={<StudentNotificationsPage />} />
+        <Route path="requests" element={<StudentRequestsPage />} />
+        <Route path="chats/:channelId" element={<AnnouncementPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
 
@@ -188,12 +188,11 @@ export const App = () => (
         <Route path="onboarding" element={<InstituteOnboardingPage />} />
         <Route path="students" element={<InstituteStudentsPage />} />
         <Route path="students/:id" element={<InstituteStudentDetailPage />} />
-        <Route path="skills" element={<InstituteSkillsPage />} />
         <Route path="courses" element={<InstituteCoursesPage />} />
         <Route path="requests" element={<InstituteRequestsPage />} />
         <Route path="requests/:id" element={<InstituteRequestDetailPage />} />
-        <Route path="roles/:roleId" element={<InstituteRoleCandidatesPage />} />
-        <Route path="dispatches" element={<InstituteDispatchesPage />} />
+        <Route path="requests/:id/shortlist" element={<InstituteShortlistPage />} />
+        <Route path="chats/:channelId" element={<AnnouncementPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
 
@@ -211,6 +210,7 @@ export const App = () => (
         <Route path="requests/new" element={<RecruiterRequestEditorPage />} />
         <Route path="requests/:id" element={<RecruiterRequestDetailPage />} />
         <Route path="requests/:id/edit" element={<RecruiterRequestEditorPage />} />
+        <Route path="chats/:channelId" element={<AnnouncementPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
 

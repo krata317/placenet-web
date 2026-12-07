@@ -22,8 +22,17 @@ export const REVIEW_TRANSITIONS: Record<ReviewAction, ReviewTransition> = {
 
 export const EDITABLE_STATUSES: RequestStatus[] = ['DRAFT', 'CHANGES_REQUESTED'];
 export const SUBMITTABLE_STATUSES: RequestStatus[] = ['DRAFT', 'CHANGES_REQUESTED'];
+export const CLOSED_STATUSES: RequestStatus[] = ['REJECTED', 'CLOSED'];
 
-export const statusText = (status: RequestStatus): string => status.toLowerCase().replace('_', ' ');
+export const statusText = (status: RequestStatus): string =>
+  ({
+    DRAFT: 'a draft',
+    SUBMITTED: 'waiting for a decision',
+    APPROVED: 'approved',
+    CHANGES_REQUESTED: 'sent back for changes',
+    REJECTED: 'rejected',
+    CLOSED: 'closed',
+  })[status];
 
 export const requiresNote = (action: ReviewAction): boolean => action !== 'APPROVE';
 
@@ -50,4 +59,8 @@ export function canEdit(status: RequestStatus): boolean {
 
 export function canSubmit(status: RequestStatus): boolean {
   return SUBMITTABLE_STATUSES.includes(status);
+}
+
+export function isClosed(status: RequestStatus): boolean {
+  return CLOSED_STATUSES.includes(status);
 }

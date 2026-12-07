@@ -3,26 +3,31 @@ import { z } from 'zod';
 import { hiringRequestCreateSchema, hiringRequestUpdateSchema, recruiterProfileSchema, recruiterSetupSchema } from '@placenet/shared';
 import { recruiterService } from '../services/recruiter.service';
 import { completeRecruiterSetup } from '../services/setup.service';
-import { requestService } from '../services/request.service';
-import { asyncHandler, parseBody } from '../lib/validation';
+import { requestService, type RequestBody } from '../services/request.service';
+import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
 import { currentUser, requireAuth, requireRole } from '../middleware/auth';
 
 const idParams = z.object({ id: z.string().min(1) });
 
+const groupQuery = z.object({
+  group: z
+    .union([z.literal('ACTIVE'), z.literal('CLOSED')])
+    .optional()
+    .transform((value) => value ?? null),
+});
+
 type CreateBody = z.infer<typeof hiringRequestCreateSchema>;
 type UpdateBody = z.infer<typeof hiringRequestUpdateSchema>;
 
-const toRequestInput = (body: CreateBody | UpdateBody) => ({
+const toRequestBody = (body: CreateBody | UpdateBody): RequestBody => ({
   title: body.title,
+  description: body.description,
+  location: body.location ?? null,
+  employmentType: body.employmentType ?? null,
+  registrationUrl: body.registrationUrl,
   assessmentInstructions: body.assessmentInstructions ?? null,
-  roles: body.roles.map((role) => ({
-    title: role.title,
-    description: role.description,
-    location: role.location ?? null,
-    employmentType: role.employmentType ?? null,
-    registrationUrl: role.registrationUrl,
-    criteria: role.criteria,
-  })),
+  criteria: body.criteria,
+  skillIds: body.skillIds,
 });
 
 export const recruiterRouter = Router();
@@ -69,7 +74,8 @@ recruiterRouter.put(
 recruiterRouter.get(
   '/requests',
   asyncHandler(async (req, res) => {
-    const items = await requestService.listForRecruiter(currentUser(req).id, null);
+    const query = parseQuery(groupQuery, req.query);
+    const items = await requestService.listForRecruiter(currentUser(req).id, query.group);
     res.json({ items });
   }),
 );
@@ -80,7 +86,7 @@ recruiterRouter.post(
     const body = parseBody(hiringRequestCreateSchema, req.body);
     const request = await requestService.create(
       currentUser(req).id,
-      { ...toRequestInput(body), instituteId: body.instituteId },
+      { ...toRequestBody(body), instituteId: body.instituteId },
       body.submit,
     );
     res.status(201).json({ request });
@@ -102,7 +108,7 @@ recruiterRouter.put(
     const { id } = parseBody(idParams, req.params);
     const body = parseBody(hiringRequestUpdateSchema, req.body);
     const recruiterId = currentUser(req).id;
-    await requestService.update(recruiterId, id, toRequestInput(body));
+    await requestService.update(recruiterId, id, toRequestBody(body));
     // "Submit for review" in the editor is one action: save the edits and then
     // submit them, so the button does what it says instead of only saving.
     const request = body.submit

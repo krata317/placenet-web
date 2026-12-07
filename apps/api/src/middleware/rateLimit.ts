@@ -73,3 +73,25 @@ export const verificationLimiter = createVerificationLimiter({
   skip: env.isTest,
   store: new PgRateLimitStore('verify'),
 });
+
+/**
+ * Chat messages are cheap to send and easy to flood, so they get their own
+ * window. A person writing to a placement cell will never come close to it.
+ */
+export const createAnnouncementLimiter = (options: LimiterOptions = {}) =>
+  rateLimit({
+    windowMs: 60 * 1000,
+    limit: options.limit ?? 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => options.skip ?? false,
+    ...(options.store ? { store: options.store } : {}),
+    handler: (_req, res) => {
+      res.status(429).json(rateLimitResponse('You are sending messages too quickly. Wait a moment and try again.'));
+    },
+  });
+
+export const announcementLimiter = createAnnouncementLimiter({
+  skip: env.isTest,
+  store: new PgRateLimitStore('announcement'),
+});

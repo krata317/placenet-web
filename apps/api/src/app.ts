@@ -13,6 +13,7 @@ import { recruiterRouter } from './routes/recruiter.routes';
 import { instituteRouter, institutePublicRouter } from './routes/institute.routes';
 import { adminRouter } from './routes/admin.routes';
 import { skillRouter } from './routes/skill.routes';
+import { announcementRouter } from './routes/announcement.routes';
 import { courseRouter } from './routes/course.routes';
 import { settingsRouter } from './routes/settings.routes';
 import { verifyConnectivity } from './db/pool';
@@ -93,6 +94,7 @@ export function createApp() {
   app.use('/api/student', studentRouter);
   app.use('/api/recruiter', recruiterRouter);
   app.use('/api/skills', skillRouter);
+  app.use('/api/announcements', announcementRouter);
   app.use('/api/courses', courseRouter);
   app.use('/api/settings', settingsRouter);
 

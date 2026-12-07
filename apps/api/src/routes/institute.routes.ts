@@ -12,8 +12,6 @@ import {
   reviewDecisionSchema,
   rollNumberUpdateSchema,
   shortlistSchema,
-  skillCreateSchema,
-  skillUpdateSchema,
 } from '@placenet/shared';
 import { instituteService } from '../services/institute.service';
 import { instituteAdminService } from '../services/instituteAdmin.service';
@@ -21,7 +19,6 @@ import { onboardingService } from '../services/onboarding.service';
 import { accountDeletionService } from '../services/accountDeletion.service';
 import { requestService } from '../services/request.service';
 import { shortlistService } from '../services/shortlist.service';
-import { skillService } from '../services/skill.service';
 import { courseService } from '../services/course.service';
 import { banRepository } from '../repositories/ban.repository';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
@@ -30,20 +27,13 @@ import { currentInstituteId, currentUser, requireAuth, requireRole } from '../mi
 import { verificationLimiter } from '../middleware/rateLimit';
 
 const idParams = z.object({ id: z.string().min(1) });
-const roleParams = z.object({ roleId: z.string().min(1) });
 
-const requestQuery = z.object({
-  status: z.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED']).optional(),
-  q: z.string().trim().max(120).default(''),
-});
-
-const candidateQuery = paginationSchema.extend({
-  pageSize: z.coerce.number().int().min(1).max(100).default(50),
-  q: z.string().trim().max(120).default(''),
-  eligibleOnly: z
-    .union([z.literal('true'), z.literal('false')])
+const groupQuery = z.object({
+  group: z
+    .union([z.literal('ACTIVE'), z.literal('CLOSED')])
     .optional()
-    .transform((value) => value !== 'false'),
+    .transform((value) => value ?? null),
+  q: z.string().trim().max(120).default(''),
 });
 
 /** Public: the student registration form needs the list of registered institutes. */
@@ -58,20 +48,7 @@ institutePublicRouter.get(
   }),
 );
 
-/**
- * Active skills of one institute. A recruiter needs this to build the criteria
- * for a request addressed to that institute; it exposes no private data.
- */
-institutePublicRouter.get(
-  '/:id/skills',
-  asyncHandler(async (req, res) => {
-    const { id } = parseBody(idParams, req.params);
-    const items = await skillService.listActive(id);
-    res.json({ items: items.map((skill) => ({ id: skill.id, name: skill.name, active: skill.active })) });
-  }),
-);
-
-/** Active courses of one institute, for the same reason. */
+/** Active courses of one institute. A recruiter needs this to build the criteria. */
 institutePublicRouter.get(
   '/:id/courses',
   asyncHandler(async (req, res) => {
@@ -89,7 +66,7 @@ instituteRouter.use(requireAuth, requireRole('INSTITUTE_ADMIN'));
 instituteRouter.get(
   '/stats',
   asyncHandler(async (req, res) => {
-    res.json(await instituteAdminService.stats(currentInstituteId(req)));
+    res.json(await instituteAdminService.stats(currentInstituteId(req), currentUser(req).id));
   }),
 );
 
@@ -293,14 +270,20 @@ instituteRouter.delete(
   }),
 );
 
+// ---------------------------------------------------------------------------
+// Hiring requests: review, shortlist, dispatch
+// ---------------------------------------------------------------------------
+
 instituteRouter.get(
   '/requests',
   asyncHandler(async (req, res) => {
-    const query = parseQuery(requestQuery, req.query);
-    const items = await instituteAdminService.listRequests(currentInstituteId(req), {
-      status: query.status ?? null,
-      q: query.q,
-    });
+    const query = parseQuery(groupQuery, req.query);
+    const items = await instituteAdminService.listRequests(
+      currentInstituteId(req),
+      currentUser(req).id,
+      query.group,
+      query.q,
+    );
     res.json({ items });
   }),
 );
@@ -309,7 +292,7 @@ instituteRouter.get(
   '/requests/:id',
   asyncHandler(async (req, res) => {
     const { id } = parseBody(idParams, req.params);
-    const request = await requestService.getForInstitute(id, currentInstituteId(req));
+    const request = await requestService.getForInstitute(id, currentInstituteId(req), currentUser(req).id);
     res.json({ request });
   }),
 );
@@ -324,72 +307,33 @@ instituteRouter.post(
   }),
 );
 
+/** The shortlist page: every student, evaluated on academics. */
 instituteRouter.get(
-  '/roles/:roleId/candidates',
+  '/requests/:id/shortlist',
   asyncHandler(async (req, res) => {
-    const { roleId } = parseBody(roleParams, req.params);
-    const query = parseQuery(candidateQuery, req.query);
-    res.json(
-      await shortlistService.getCandidates(roleId, currentInstituteId(req), {
-        eligibleOnly: query.eligibleOnly,
-        q: query.q,
-        page: query.page,
-        pageSize: query.pageSize,
-      }),
-    );
+    const { id } = parseBody(idParams, req.params);
+    res.json(await shortlistService.page(id, currentInstituteId(req)));
   }),
 );
 
-instituteRouter.get(
-  '/roles/:roleId/shortlist',
-  asyncHandler(async (req, res) => {
-    const { roleId } = parseBody(roleParams, req.params);
-    const items = await shortlistService.getShortlist(roleId, currentInstituteId(req));
-    res.json({ items });
-  }),
-);
-
-instituteRouter.get(
-  '/roles/:roleId/shortlist/export',
-  asyncHandler(async (req, res) => {
-    const { roleId } = parseBody(roleParams, req.params);
-    const items = await shortlistService.getShortlist(roleId, currentInstituteId(req));
-
-    const csv = toCsv(
-      ['Registration no.', 'Full name', 'Email', 'Status', 'Shortlisted', 'Sent', 'Opened'],
-      items.map((item) => [
-        item.rollNumber,
-        item.fullName,
-        item.email,
-        item.status,
-        item.shortlistedAt?.slice(0, 10) ?? null,
-        item.dispatchedAt?.slice(0, 10) ?? null,
-        item.readAt?.slice(0, 10) ?? null,
-      ]),
-    );
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="shortlist.csv"');
-    res.send(withBom(csv));
-  }),
-);
-
+/** Saves the selection without sending anything. */
 instituteRouter.put(
-  '/roles/:roleId/shortlist',
+  '/requests/:id/shortlist',
   asyncHandler(async (req, res) => {
-    const { roleId } = parseBody(roleParams, req.params);
+    const { id } = parseBody(idParams, req.params);
     const body = parseBody(shortlistSchema, req.body);
-    res.json(await shortlistService.saveShortlist(roleId, currentInstituteId(req), body.studentIds, currentUser(req).id));
+    res.json(await shortlistService.save(id, currentInstituteId(req), body.studentIds, currentUser(req).id));
   }),
 );
 
+/** Sends the shortlist and opens the students' conversation. */
 instituteRouter.post(
-  '/roles/:roleId/dispatch',
+  '/requests/:id/shortlist/dispatch',
   asyncHandler(async (req, res) => {
-    const { roleId } = parseBody(roleParams, req.params);
+    const { id } = parseBody(idParams, req.params);
     const body = parseBody(dispatchSchema, req.body);
     const result = await shortlistService.dispatch({
-      roleId,
+      requestId: id,
       instituteId: currentInstituteId(req),
       studentIds: body.studentIds,
       adminId: currentUser(req).id,
@@ -400,36 +344,32 @@ instituteRouter.post(
 );
 
 instituteRouter.get(
-  '/dispatches',
-  asyncHandler(async (req, res) => {
-    res.json({ items: await instituteAdminService.listDispatches(currentInstituteId(req)) });
-  }),
-);
-
-instituteRouter.get(
-  '/skills',
-  asyncHandler(async (req, res) => {
-    const query = parseQuery(z.object({ q: z.string().trim().max(120).default('') }), req.query);
-    res.json({ items: await skillService.listForAdmin(currentInstituteId(req), query.q) });
-  }),
-);
-
-instituteRouter.post(
-  '/skills',
-  asyncHandler(async (req, res) => {
-    const body = parseBody(skillCreateSchema, req.body);
-    res.status(201).json({ skill: await skillService.create(currentInstituteId(req), body.name) });
-  }),
-);
-
-instituteRouter.patch(
-  '/skills/:id',
+  '/requests/:id/shortlist/export',
   asyncHandler(async (req, res) => {
     const { id } = parseBody(idParams, req.params);
-    const body = parseBody(skillUpdateSchema, req.body);
-    res.json({ skill: await skillService.update(currentInstituteId(req), id, body) });
+    const items = await shortlistService.entries(id, currentInstituteId(req));
+
+    const csv = toCsv(
+      ['Registration no.', 'Full name', 'Email', 'Status', 'Shortlisted', 'Sent'],
+      items.map((item) => [
+        item.rollNumber,
+        item.fullName,
+        item.email,
+        item.status,
+        item.shortlistedAt?.slice(0, 10) ?? null,
+        item.dispatchedAt?.slice(0, 10) ?? null,
+      ]),
+    );
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="shortlist.csv"');
+    res.send(withBom(csv));
   }),
 );
+
+// ---------------------------------------------------------------------------
+// Courses (the institute's own catalogue)
+// ---------------------------------------------------------------------------
 
 instituteRouter.get(
   '/courses',

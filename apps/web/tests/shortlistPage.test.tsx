@@ -2,73 +2,78 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { CandidateEvaluation } from '@placenet/shared';
+import type { HiringRequest, ShortlistCandidate, ShortlistPage } from '@placenet/shared';
 import { emptyCriteria } from '@placenet/shared';
 
 /**
- * Regression coverage for the blank shortlist page.
- *
- * The page reads the recruiter attached to a hiring request. The API returns
- * that field as `recruiter`; an earlier version of the page read `company`,
- * which threw during render and left the whole app blank. These tests pin the
- * real response shape so the mismatch cannot come back.
+ * The shortlist page reads the request header and the candidate rows from one
+ * response. These tests pin that shape: a mismatch here used to blank the page.
  */
 
-const candidate = (overrides: Partial<CandidateEvaluation> = {}): CandidateEvaluation => ({
+const candidate = (overrides: Partial<ShortlistCandidate> = {}): ShortlistCandidate => ({
   studentId: 'stu_1',
   fullName: 'Asha Verma',
+  rollNumber: 'R/2026/001',
   email: 'asha@example.test',
   eligible: true,
-  checks: [
-    { key: 'cgpa', label: 'CGPA', requirement: '6.0 and above', status: 'PASS', observed: '8.4' },
-  ],
-  matchedSkills: ['TypeScript'],
-  missingSkills: [],
+  checks: [{ key: 'class10', label: 'Class 10', status: 'PASS', requirement: '≥ 60%', observed: '88%', detail: null }],
   reasons: [],
-  undergrad: {
+  ongoing: {
     courseName: 'B.Tech Computer Science',
-    institution: 'Example Institute',
-    passingYear: 2027,
-    scoreType: 'CGPA',
-    scoreValue: 8.4,
-    scoreScale: 10,
+    passingYear: 2026,
+    scoreType: 'PERCENTAGE',
+    scoreValue: 82,
+    scoreScale: null,
+    activeBacklogs: 0,
   },
-  class10Percentage: 90,
-  class12Percentage: 88,
-  activeBacklogs: 0,
-  experienceMonths: 6,
-  skills: [],
-  shortlistStatus: null,
+  class10Percentage: 88,
+  class12Percentage: 84,
+  matchedSkills: 2,
+  totalSkills: 3,
+  shortlisted: false,
+  dispatched: false,
   ...overrides,
-} as CandidateEvaluation);
+});
 
-const response = (candidates: CandidateEvaluation[]) => ({
-  role: {
-    id: 'role_1',
-    title: 'Backend Engineer',
+const request = (overrides: Partial<HiringRequest> = {}): HiringRequest =>
+  ({
+    id: 'req_1',
+    title: 'Graduate hiring 2027',
     description: 'Build services',
     location: 'Bengaluru',
     employmentType: 'FULL_TIME',
     registrationUrl: 'https://example.test/apply',
-    criteria: { ...emptyCriteria(), maxActiveBacklogs: 0, graduationYears: [2027] },
+    assessmentInstructions: null,
+    criteria: { ...emptyCriteria(), minClass10Percentage: 60, minCourseScore: 70, courseScoreType: 'PERCENTAGE' },
+    skills: [],
     status: 'APPROVED',
-    shortlistStatus: 'NONE',
-    shortlistedCount: 0,
+    recruiterId: 'rec_1',
+    recruiterName: 'Northwind Systems',
+    recruiterDeleted: false,
+    instituteId: 'ins_1',
+    instituteName: 'Northfield',
+    instituteDeleted: false,
+    submittedAt: '2026-10-01T00:00:00.000Z',
+    reviewedAt: '2026-10-02T00:00:00.000Z',
+    reviewNote: null,
+    closedAt: null,
+    closureRequestedBy: null,
+    closureRequestedAt: null,
+    shortlistCount: 0,
     dispatchedAt: null,
     createdAt: '2026-10-01T00:00:00.000Z',
-    updatedAt: '2026-10-01T00:00:00.000Z',
-  },
-  request: {
-    id: 'req_1',
-    title: 'Graduate hiring 2027',
-    status: 'APPROVED',
-    assessmentInstructions: 'Two online rounds',
-  },
-  recruiter: { id: 'rec_1', name: 'Northwind Systems' },
+    updatedAt: '2026-10-02T00:00:00.000Z',
+    channels: [],
+    ...overrides,
+  }) as HiringRequest;
+
+const page = (candidates: ShortlistCandidate[]): ShortlistPage => ({
+  request: request(),
   candidates,
-  totalStudents: candidates.length,
   eligibleCount: candidates.filter((item) => item.eligible).length,
-  shortlistCount: 0,
+  shortlistedCount: candidates.filter((item) => item.shortlisted).length,
+  dispatchedCount: candidates.filter((item) => item.dispatched).length,
+  totalStudents: candidates.length,
 });
 
 const get = vi.fn();
@@ -92,20 +97,15 @@ vi.mock('@/lib/api', () => ({
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong'),
 }));
 
-vi.mock('@/hooks/useStudent', () => ({
-  useSkillCatalogue: () => ({ data: [], isLoading: false }),
-  useCourseCatalogue: () => ({ data: [], isLoading: false }),
-}));
-
-const { InstituteRoleCandidatesPage } = await import('@/pages/institute/InstituteRoleCandidatesPage');
+const { InstituteShortlistPage } = await import('@/pages/institute/InstituteShortlistPage');
 
 const renderPage = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/institute/roles/role_1']}>
+      <MemoryRouter initialEntries={['/institute/requests/req_1/shortlist']}>
         <Routes>
-          <Route path="/institute/roles/:roleId" element={<InstituteRoleCandidatesPage />} />
+          <Route path="/institute/requests/:id/shortlist" element={<InstituteShortlistPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -117,47 +117,51 @@ describe('institute shortlist page', () => {
     get.mockReset();
   });
 
-  it('renders candidates using the recruiter returned by the API', async () => {
+  it('renders the request header and its candidates', async () => {
     get.mockImplementation((path: string) => {
-      if (path.startsWith('/institute/roles/role_1/candidates')) return Promise.resolve(response([candidate()]));
-      if (path.startsWith('/institute/roles/role_1/shortlist')) return Promise.resolve({ items: [] });
+      if (path === '/institute/requests/req_1/shortlist') return Promise.resolve(page([candidate()]));
       return Promise.reject(new Error(`Unexpected request: ${path}`));
     });
 
     renderPage();
 
-    expect(await screen.findByText('Backend Engineer')).toBeInTheDocument();
-    // The recruiter name comes from the response header line, not from a
-    // `company` field the API does not send.
+    expect(await screen.findByText(/Graduate hiring 2027/)).toBeInTheDocument();
     expect(await screen.findByText(/Northwind Systems/)).toBeInTheDocument();
     expect(await screen.findByText('Asha Verma')).toBeInTheDocument();
-    // "Eligible" appears twice on purpose: once as the summary stat and once as
-    // the badge on the student row.
-    expect(screen.getAllByText('Eligible').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('R/2026/001 · asha@example.test')).toBeInTheDocument();
+    expect(screen.getByText('82%')).toBeInTheDocument();
+    expect(screen.getAllByText('Eligible').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('shows an empty state instead of a blank page when nobody qualifies', async () => {
+  it('marks an ineligible student and shows the first reason', async () => {
     get.mockImplementation((path: string) => {
-      if (path.startsWith('/institute/roles/role_1/candidates')) return Promise.resolve(response([]));
-      if (path.startsWith('/institute/roles/role_1/shortlist')) return Promise.resolve({ items: [] });
+      if (path === '/institute/requests/req_1/shortlist') {
+        return Promise.resolve(
+          page([
+            candidate({
+              studentId: 'stu_2',
+              fullName: 'Rohit Sharma',
+              eligible: false,
+              reasons: ['Class 10 percentage is below the required 60%.'],
+            }),
+          ]),
+        );
+      }
       return Promise.reject(new Error(`Unexpected request: ${path}`));
     });
 
     renderPage();
 
-    expect(await screen.findByText(/No one meets these criteria yet/i)).toBeInTheDocument();
+    expect(await screen.findByText('Rohit Sharma')).toBeInTheDocument();
+    expect(screen.getByText('Not eligible')).toBeInTheDocument();
+    expect(screen.getByText(/Class 10 percentage is below/)).toBeInTheDocument();
   });
 
   it('shows a readable error instead of a blank page when the request fails', async () => {
-    get.mockImplementation((path: string) => {
-      if (path.startsWith('/institute/roles/role_1/candidates')) {
-        return Promise.reject(new Error('Job role not found'));
-      }
-      return Promise.resolve({ items: [] });
-    });
+    get.mockImplementation(() => Promise.reject(new Error('Request not found')));
 
     renderPage();
 
-    expect(await screen.findByText('Job role not found')).toBeInTheDocument();
+    expect(await screen.findByText('Request not found')).toBeInTheDocument();
   });
 });

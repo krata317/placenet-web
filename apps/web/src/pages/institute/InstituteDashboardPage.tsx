@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Bell, Check, ClipboardCheck, GraduationCap, Send, UserPlus, Wrench } from 'lucide-react';
+import { ArrowRight, Check, ClipboardCheck, GraduationCap, MessageSquare, Send, UserPlus } from 'lucide-react';
 import type { InstituteStats } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { useCurrentUser } from '@/hooks/useAuth';
@@ -15,7 +15,7 @@ const statCards = [
   { key: 'pendingOnboarding', label: 'Join requests', icon: UserPlus, to: '/institute/onboarding' },
   { key: 'requestsAwaitingReview', label: 'Awaiting review', icon: ClipboardCheck, to: '/institute/requests' },
   { key: 'approvedRequests', label: 'Approved', icon: Send, to: '/institute/requests' },
-  { key: 'notificationsSent', label: 'Students notified', icon: Bell, to: '/institute/dispatches' },
+  { key: 'unreadAnnouncements', label: 'Unread messages', icon: MessageSquare, to: '/institute/requests' },
 ] as const;
 
 export const InstituteDashboardPage = () => {
@@ -36,13 +36,6 @@ export const InstituteDashboardPage = () => {
       cta: 'Manage courses',
     },
     {
-      title: 'Add your skills',
-      body: 'Create the list students pick from and recruiters search against.',
-      done: data.skills > 0,
-      to: '/institute/skills',
-      cta: 'Manage skills',
-    },
-    {
       title: 'Invite your students',
       body: 'Students pick your institute from the list and ask to join. Approve them here.',
       done: data.students > 0,
@@ -59,9 +52,9 @@ export const InstituteDashboardPage = () => {
     {
       title: 'Send your first shortlist',
       body: 'Compare eligible students and confirm the list in one go.',
-      done: data.dispatches > 0,
-      to: '/institute/dispatches',
-      cta: 'View shortlists',
+      done: data.approvedRequests > 0 && data.students > 0,
+      to: '/institute/requests',
+      cta: 'Open requests',
     },
   ];
 
@@ -100,7 +93,7 @@ export const InstituteDashboardPage = () => {
         <Card>
           <CardHeader>
             <CardTitle>Set up your workspace</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Five steps to get the season moving.</p>
+            <p className="text-[13px] text-muted-foreground">Four steps to get the season moving.</p>
           </CardHeader>
           <CardContent className="space-y-2">
             {setupSteps.map((step, index) => (
@@ -139,15 +132,15 @@ export const InstituteDashboardPage = () => {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Skill catalogue</CardTitle>
+              <CardTitle>Course catalogue</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{data.skills}</p>
-                <p className="mt-1.5 text-[12px] text-muted-foreground">skills published to students</p>
+                <p className="text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{data.courses}</p>
+                <p className="mt-1.5 text-[12px] text-muted-foreground">courses students choose from</p>
               </div>
-              <Link to="/institute/skills" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
-                <Wrench className="h-3.5 w-3.5" />
+              <Link to="/institute/courses" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
+                <GraduationCap className="h-3.5 w-3.5" />
                 Manage
               </Link>
             </CardContent>
@@ -159,12 +152,12 @@ export const InstituteDashboardPage = () => {
             </CardHeader>
             <CardContent className="space-y-3 text-[13px]">
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Roles dispatched</span>
-                <Badge variant="outline">{data.dispatches}</Badge>
+                <span className="text-muted-foreground">Active requests</span>
+                <Badge variant="outline">{data.activeRequests}</Badge>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Notifications delivered</span>
-                <Badge variant="outline">{data.notificationsSent}</Badge>
+                <span className="text-muted-foreground">Unread messages</span>
+                <Badge variant="outline">{data.unreadAnnouncements}</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Students registered</span>

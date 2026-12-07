@@ -8,6 +8,7 @@ import { onboardingService } from './services/onboarding.service';
 import { accountDeletionService } from './services/accountDeletion.service';
 import { ensurePlacenetAdmin } from './services/bootstrap.service';
 import { pruneRateLimits } from './middleware/rateLimitStore';
+import { announcementService } from './services/announcement.service';
 import { logEmailConfiguration } from './email/mailer';
 import { logger } from './lib/logger';
 
@@ -83,6 +84,13 @@ async function main(): Promise<void> {
         if (count > 0) logger.info(`Removed ${count} decided onboarding request(s)`);
       })
       .catch((error: unknown) => logger.warn('Onboarding retention cleanup failed', { reason: String(error) }));
+    // Closed conversations are deleted for good after the retention window.
+    announcementService
+      .purgeExpired()
+      .then((count) => {
+        if (count > 0) logger.info(`Removed ${count} expired conversation(s)`);
+      })
+      .catch((error: unknown) => logger.warn('Announcement retention cleanup failed', { reason: String(error) }));
     // Accounts whose grace period has passed become permanent tombstones.
     accountDeletionService
       .finaliseDue(now)

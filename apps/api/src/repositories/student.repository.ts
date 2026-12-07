@@ -179,8 +179,8 @@ export const studentRepository = {
            FROM experiences WHERE student_id = $1 ORDER BY start_date DESC`,
         [studentId],
       ),
-      db.query<{ id: string; name: string; active: boolean }>(
-        `SELECT k.id, k.name, k.active
+      db.query<{ id: string; name: string }>(
+        `SELECT k.id, k.name
            FROM student_skills sk JOIN skills k ON k.id = sk.skill_id
           WHERE sk.student_id = $1 ORDER BY k.name ASC`,
         [studentId],
@@ -206,7 +206,7 @@ export const studentRepository = {
       updatedAt: iso(student.updated_at ?? student.created_at) as string,
       education: education.map(toEducation),
       experiences: experiences.map(toExperience),
-      skills: skills.map((skill) => ({ id: skill.id, name: skill.name, active: skill.active !== false })),
+      skills: skills.map((skill) => ({ id: skill.id, name: skill.name })),
     };
   },
 
@@ -360,8 +360,8 @@ export const studentRepository = {
   },
 
   /**
-   * Only skills from the student's own institute can be attached, which stops a
-   * crafted payload from linking a student to another institute's catalogue.
+   * The skills are global, so only the ids need checking: a crafted payload
+   * cannot attach anything outside the catalogue.
    */
   async setSkills(studentId: string, instituteId: string, skillIds: string[]): Promise<number> {
     invalidateEvaluation(instituteId);
@@ -378,10 +378,10 @@ export const studentRepository = {
       const inserted = await tx.query<{ skill_id: string }>(
         `INSERT INTO student_skills (student_id, skill_id)
          SELECT $1, k.id FROM skills k
-          WHERE k.id = ANY($2::text[]) AND k.institute_id = $3
+          WHERE k.id = ANY($2::text[])
          ON CONFLICT DO NOTHING
          RETURNING skill_id`,
-        [studentId, skillIds, instituteId],
+        [studentId, skillIds],
       );
       return inserted.length;
     });
@@ -595,22 +595,17 @@ export const studentRepository = {
 
   async shortlistHistory(studentId: string, instituteId: string): Promise<StudentShortlistHistoryItem[]> {
     const rows = await db.query<{
-      role_id: string;
-      role_title: string;
       request_id: string;
       request_title: string;
       recruiter_name: string | null;
       status: 'DRAFT' | 'DISPATCHED';
       shortlisted_at: Date;
       dispatched_at: Date | null;
-      notification_read_at: Date | null;
     }>(
-      `SELECT j.id AS role_id, j.title AS role_title, h.id AS request_id, h.title AS request_title,
-              rec.company_name AS recruiter_name,
-              sl.status, sl.shortlisted_at, sl.dispatched_at, sl.notification_read_at
+      `SELECT h.id AS request_id, h.title AS request_title, rec.company_name AS recruiter_name,
+              sl.status, sl.shortlisted_at, sl.dispatched_at
          FROM shortlists sl
-         JOIN job_roles j ON j.id = sl.role_id
-         JOIN hiring_requests h ON h.id = j.request_id
+         JOIN hiring_requests h ON h.id = sl.request_id
          JOIN recruiters rec ON rec.id = h.recruiter_id
         WHERE sl.student_id = $1 AND sl.institute_id = $2
         ORDER BY sl.shortlisted_at DESC`,
@@ -618,15 +613,12 @@ export const studentRepository = {
     );
 
     return rows.map((row) => ({
-      roleId: row.role_id,
-      roleTitle: row.role_title,
       requestId: row.request_id,
       requestTitle: row.request_title,
       recruiterName: row.recruiter_name ?? '',
       status: row.status,
       shortlistedAt: iso(row.shortlisted_at) as string,
       dispatchedAt: iso(row.dispatched_at),
-      notificationReadAt: iso(row.notification_read_at),
     }));
   },
 };

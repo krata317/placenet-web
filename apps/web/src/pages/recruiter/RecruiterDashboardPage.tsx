@@ -139,7 +139,7 @@ export const RecruiterDashboardPage = () => {
                       <TD className="text-muted-foreground">
                         {request.instituteDeleted ? <DeletedNotice kind="INSTITUTE" /> : request.instituteName}
                       </TD>
-                      <TD className="tabular-nums">{request.roles.length}</TD>
+                      <TD className="tabular-nums">{request.shortlistCount}</TD>
                       <TD>
                         <Badge variant={statusTone(request.status)}>{statusLabel(request.status)}</Badge>
                       </TD>

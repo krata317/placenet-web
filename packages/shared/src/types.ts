@@ -4,9 +4,9 @@ export type Role = 'STUDENT' | 'RECRUITER' | 'INSTITUTE_ADMIN' | 'PLACENET_ADMIN
 export type DeletionSource = 'SELF' | 'INSTITUTE' | 'INSTITUTE_CLOSED';
 
 /**
- * An institute is the tenant boundary: its administrator, students, skills,
- * hiring requests and notifications all belong to exactly one institute.
- * The name, state and district are authoritative copies of the AISHE dataset.
+ * An institute is the tenant boundary: its administrator, students, hiring
+ * requests and announcements all belong to exactly one institute. The name,
+ * state and district are authoritative copies of the AISHE dataset.
  */
 export interface Institute {
   id: string;
@@ -52,19 +52,35 @@ export type ScoreType = 'PERCENTAGE' | 'CGPA';
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER' | 'PREFER_NOT_TO_SAY';
 
-export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'CHANGES_REQUESTED' | 'REJECTED';
+/**
+ * A request is active until it is rejected or closed. `CHANGES_REQUESTED` stays
+ * active: the recruiter still has to send it back.
+ */
+export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'CHANGES_REQUESTED' | 'REJECTED' | 'CLOSED';
 
-export type ShortlistStatus = 'NONE' | 'DRAFT' | 'DISPATCHED';
-
-export type SkillMode = 'ALL' | 'ANY';
+export type RequestGroup = 'ACTIVE' | 'CLOSED';
 
 export type EmploymentType = 'FULL_TIME' | 'INTERNSHIP' | 'PART_TIME' | 'CONTRACT';
 
 export type EligibilityCheckStatus = 'PASS' | 'FAIL' | 'MISSING' | 'SKIPPED';
 
-export type NotificationType = 'SHORTLIST';
+export type ShortlistStatus = 'NONE' | 'DRAFT' | 'DISPATCHED';
 
 export type RegistrationType = 'INSTITUTE' | 'RECRUITER';
+
+/** Who opened a channel. A request always has one of each. */
+export type ChannelKind = 'RECRUITER_INSTITUTE' | 'INSTITUTE_STUDENTS';
+
+/**
+ * `SYSTEM` covers everything the platform writes by itself. The closure kinds
+ * are the handshake: one side asks, the other answers.
+ */
+export type AnnouncementKind =
+  | 'MANUAL'
+  | 'SYSTEM'
+  | 'CLOSURE_REQUEST'
+  | 'CLOSURE_APPROVED'
+  | 'CLOSURE_DECLINED';
 
 export interface EducationRecord {
   id: string;
@@ -97,10 +113,10 @@ export interface ExperienceRecord {
   description: string | null;
 }
 
-export interface SkillSummary {
+/** One skill from the global catalogue, as a picker shows it. */
+export interface SkillOption {
   id: string;
   name: string;
-  active: boolean;
 }
 
 /** One of an institute's courses, as students and recruiters pick it. */
@@ -115,7 +131,7 @@ export interface CourseRecord extends CourseSummary {
   nameKey: string;
   createdAt: string;
   updatedAt: string;
-  /** How many student profiles and job roles reference this course. */
+  /** How many student profiles and requests reference this course. */
   usageCount: number;
 }
 
@@ -140,9 +156,13 @@ export interface StudentProfile {
   updatedAt: string;
   education: EducationRecord[];
   experiences: ExperienceRecord[];
-  skills: SkillSummary[];
+  skills: SkillOption[];
 }
 
+/**
+ * The academic bar for a request. Skills are collected separately: they never
+ * filter the shortlist, they only describe the fit to the student.
+ */
 export interface JobCriteria {
   minClass10Percentage: number | null;
   minClass12Percentage: number | null;
@@ -152,30 +172,15 @@ export interface JobCriteria {
   courseScoreScale: number | null;
   /** Course ids from the institute's own catalogue. Empty means any course. */
   allowedCourseIds: string[];
+  /** Expected graduation years. Empty means any year. */
   graduationYears: number[];
   maxActiveBacklogs: number | null;
-  minExperienceMonths: number | null;
-  skillMode: SkillMode;
-  requiredSkillIds: string[];
-  optionalSkillIds: string[];
-  /** When true, only students whose recorded gender is female are eligible. */
+  /**
+   * When true, only students whose recorded gender is female are eligible.
+   * Kept alongside the academic bar: it is a deliberate hiring constraint, not
+   * a skill filter.
+   */
   femaleOnly: boolean;
-}
-
-export interface JobRole {
-  id: string;
-  title: string;
-  description: string;
-  location: string | null;
-  employmentType: EmploymentType | null;
-  registrationUrl: string;
-  criteria: JobCriteria;
-  status: RequestStatus;
-  shortlistStatus: ShortlistStatus;
-  shortlistedCount: number;
-  dispatchedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface ReviewEvent {
@@ -190,44 +195,141 @@ export interface ReviewEvent {
   at: string;
 }
 
+/** A channel as it appears inside a request: who is in it, and how much is unread. */
+export interface ChannelRef {
+  id: string;
+  kind: ChannelKind;
+  /** Messages this account has not opened yet. */
+  unread: number;
+  lastMessageAt: string | null;
+  /** Closed channels are read-only and disappear 90 days after closure. */
+  closedAt: string | null;
+}
+
+/**
+ * One hiring request. It is a single job: one title, one set of academic
+ * criteria, one skill list, one shortlist and one chat with students.
+ */
 export interface HiringRequest {
   id: string;
   title: string;
+  description: string;
+  location: string | null;
+  employmentType: EmploymentType | null;
+  registrationUrl: string;
   assessmentInstructions: string | null;
+  criteria: JobCriteria;
+  /** The skills the recruiter is looking for. Used for the student's fit score only. */
+  skills: SkillOption[];
   status: RequestStatus;
-  /** The recruiter who submitted the request. */
+  /** The recruiter who sent it. */
   recruiterId: string;
   /** `null` once the recruiter's account has been deleted. */
   recruiterName: string | null;
-  /** True when the recruiter deleted their account; the request is then read-only. */
   recruiterDeleted: boolean;
-  /** The institute the request was sent to. */
   instituteId: string;
   /** `null` once the institute's account has been deleted. */
   instituteName: string | null;
-  /** True when the institute was deleted; the request is then read-only. */
   instituteDeleted: boolean;
   submittedAt: string | null;
   reviewedAt: string | null;
   reviewNote: string | null;
+  /** Set once the request is closed (either by rejection or by agreement). */
+  closedAt: string | null;
+  /** Who asked to close it, while the other side has not answered yet. */
+  closureRequestedBy: 'RECRUITER' | 'INSTITUTE' | null;
+  closureRequestedAt: string | null;
+  shortlistCount: number;
+  dispatchedAt: string | null;
   createdAt: string;
   updatedAt: string;
-  roles: JobRole[];
+  /** Only the channels this viewer belongs to. */
+  channels: ChannelRef[];
   reviewEvents?: ReviewEvent[];
 }
 
-export interface NotificationRecord {
+/** A student's view of a request they were shortlisted for. */
+export interface StudentRequest extends HiringRequest {
+  /** Skills the recruiter asked for, with the ones this student has marked. */
+  skillMatch: {
+    skills: { id: string; name: string; matched: boolean }[];
+    matched: number;
+    total: number;
+    /** 0-100, or null when the request asks for no specific skills. */
+    percent: number | null;
+  };
+}
+
+/** One announcement in a channel. `system` messages have no author. */
+export interface Announcement {
   id: string;
-  type: NotificationType;
-  title: string;
-  message: string;
-  recruiterName: string;
-  roleTitle: string;
-  registrationUrl: string;
+  kind: AnnouncementKind;
+  body: string;
+  /** Null for messages the platform wrote. */
+  senderId: string | null;
+  senderName: string | null;
+  senderRole: Role | null;
   createdAt: string;
-  readAt: string | null;
-  roleId: string;
+}
+
+/** The request header above a conversation. */
+export interface ChannelContext {
+  id: string;
+  kind: ChannelKind;
   requestId: string;
+  requestTitle: string;
+  requestStatus: RequestStatus;
+  recruiterName: string | null;
+  instituteName: string | null;
+  closedAt: string | null;
+  /** True when this account may write: members only, and only while open. */
+  canPost: boolean;
+  /** Set while a closure is waiting for an answer. */
+  closureRequestedBy: 'RECRUITER' | 'INSTITUTE' | null;
+  /** The side the viewer is on, so the UI knows whether they can answer a closure. */
+  viewerSide: 'RECRUITER' | 'INSTITUTE' | 'STUDENT';
+}
+
+export interface ChannelThread {
+  channel: ChannelContext;
+  messages: Announcement[];
+  /** Older messages exist beyond the page that was returned. */
+  hasMore: boolean;
+}
+
+/** A candidate on the shortlist page, evaluated on academics only. */
+export interface ShortlistCandidate {
+  studentId: string;
+  fullName: string;
+  rollNumber: string;
+  email: string;
+  eligible: boolean;
+  checks: EligibilityCheck[];
+  reasons: string[];
+  ongoing: {
+    courseName: string | null;
+    passingYear: number | null;
+    scoreType: ScoreType | null;
+    scoreValue: number | null;
+    scoreScale: number | null;
+    activeBacklogs: number | null;
+  } | null;
+  class10Percentage: number | null;
+  class12Percentage: number | null;
+  /** How many of the request's skills this student has, for context only. */
+  matchedSkills: number;
+  totalSkills: number;
+  shortlisted: boolean;
+  dispatched: boolean;
+}
+
+export interface ShortlistPage {
+  request: HiringRequest;
+  candidates: ShortlistCandidate[];
+  eligibleCount: number;
+  shortlistedCount: number;
+  dispatchedCount: number;
+  totalStudents: number;
 }
 
 export interface EligibilityCheck {
@@ -237,33 +339,6 @@ export interface EligibilityCheck {
   requirement: string;
   observed: string;
   detail: string | null;
-}
-
-export interface CandidateEvaluation {
-  studentId: string;
-  fullName: string;
-  email: string;
-  eligible: boolean;
-  checks: EligibilityCheck[];
-  matchedSkills: string[];
-  missingSkills: string[];
-  reasons: string[];
-  /** The course the student is studying now. Null until they complete setup. */
-  ongoing: {
-    courseName: string | null;
-    passingYear: number | null;
-    scoreType: ScoreType | null;
-    scoreValue: number | null;
-    scoreScale: number | null;
-    activeBacklogs: number | null;
-  } | null;
-  /** The optional minor course, shown for context but not used for eligibility. */
-  minorCourseName: string | null;
-  class10Percentage: number | null;
-  class12Percentage: number | null;
-  experienceMonths: number;
-  skills: string[];
-  shortlistStatus: ShortlistStatus | null;
 }
 
 /** The recruiter's own company details. A recruiter has no institute affiliation. */
@@ -315,9 +390,11 @@ export interface ProfileCompletion {
 export interface StudentDashboard {
   profile: StudentProfile;
   completion: ProfileCompletion;
-  unreadNotifications: number;
-  recentNotifications: NotificationRecord[];
-  totalNotifications: number;
+  unreadAnnouncements: number;
+  /** Requests the student was shortlisted for and that are still open. */
+  activeRequests: number;
+  /** Closed requests whose chat is still readable (90-day window). */
+  closedRequests: number;
 }
 
 export interface Paginated<T> {
@@ -331,12 +408,11 @@ export interface InstituteStats {
   students: number;
   /** Active students plus those scheduled for removal; the list shows both. */
   studentsLeaving: number;
-  skills: number;
   courses: number;
   requestsAwaitingReview: number;
   approvedRequests: number;
-  notificationsSent: number;
-  dispatches: number;
+  activeRequests: number;
+  unreadAnnouncements: number;
   /** Onboarding requests waiting for an institute decision. */
   pendingOnboarding: number;
 }
@@ -361,19 +437,6 @@ export interface InstituteStudentListItem {
   deletionScheduledAt: string | null;
 }
 
-export interface DispatchSummary {
-  roleId: string;
-  roleTitle: string;
-  requestId: string;
-  requestTitle: string;
-  /** `null` once the recruiter's account has been deleted. */
-  recruiterName: string | null;
-  dispatchedAt: string | null;
-  recipientCount: number;
-  readCount: number;
-}
-
-/** Returned by the AISHE lookup so the form can show the official record. */
 /** One institute in the bundled AISHE directory, as the picker shows it. */
 export interface InstitutionOption {
   aisheCode: string;
@@ -460,19 +523,10 @@ export interface AdminRecruiterRow {
   createdAt: string;
 }
 
-/** A skill in an institute's catalogue, as its administrator sees it. */
-export interface SkillRecord extends SkillSummary {
-  nameKey: string;
-  createdAt: string;
-  updatedAt: string;
-  /** How many student profiles and job roles reference this skill. */
-  usageCount: number;
-}
-
 /**
- * One student on a role's shortlist. `fullName` and `email` are `null` when the
- * student deleted their account: the row stays for the historical record, but
- * carries no personal details.
+ * One student on a request's shortlist. `fullName` and `email` are `null` when
+ * the student deleted their account: the row stays for the historical record,
+ * but carries no personal details.
  */
 export interface ShortlistEntry {
   studentId: string;
@@ -484,34 +538,10 @@ export interface ShortlistEntry {
   status: ShortlistStatus;
   shortlistedAt: string | null;
   dispatchedAt: string | null;
-  notificationId: string | null;
-  readAt: string | null;
-}
-
-/** Everything the candidate review screen needs for one role. */
-export interface CandidateListResult {
-  role: JobRole;
-  request: { id: string; title: string; status: RequestStatus; assessmentInstructions: string | null };
-  recruiter: { id: string; name: string | null };
-  /** True when the recruiter deleted their account; the role is then read-only. */
-  recruiterDeleted: boolean;
-  candidates: CandidateEvaluation[];
-  /** Students that matched the search and were evaluated in this pass. */
-  totalStudents: number;
-  eligibleCount: number;
-  shortlistCount: number;
-  page: number;
-  pageSize: number;
-  /** True when the search matched more students than one pass can evaluate. */
-  truncated: boolean;
-  /** The maximum number of students evaluated in one pass. */
-  evaluationLimit: number;
 }
 
 /** One row of a student's shortlist history, shown on the student detail page. */
 export interface StudentShortlistHistoryItem {
-  roleId: string;
-  roleTitle: string;
   requestId: string;
   requestTitle: string;
   /** `null` once the recruiter's account has been deleted. */
@@ -519,7 +549,6 @@ export interface StudentShortlistHistoryItem {
   status: ShortlistStatus;
   shortlistedAt: string | null;
   dispatchedAt: string | null;
-  notificationReadAt: string | null;
 }
 
 /** The administrator's view of one student. */
@@ -527,7 +556,7 @@ export interface InstituteStudentDetail {
   profile: StudentProfile;
   completion: ProfileCompletion;
   shortlistHistory: StudentShortlistHistoryItem[];
-  notificationCount: number;
+  shortlistCount: number;
   /** True while the institute has scheduled this student for deletion. */
   pendingDeletion: boolean;
   deletionScheduledAt: string | null;
@@ -580,11 +609,6 @@ export interface PasswordResetContext {
   state: 'OK' | 'SCHEDULED' | 'INVALID';
   deletionScheduledAt: string | null;
   role: Role | null;
-}
-
-/** A page of a student's notifications, with the unread count for the header. */
-export interface NotificationPage extends Paginated<NotificationRecord> {
-  unread: number;
 }
 
 /** The institute's own settings screen. */

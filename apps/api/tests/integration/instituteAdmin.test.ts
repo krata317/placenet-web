@@ -16,12 +16,14 @@ if (!hasTestDb) {
   console.warn(`[instituteAdmin.test] ${testDbSkipReason}`);
 }
 
-const rolePayload = () => ({
+const requestPayload = () => ({
   title: 'Software Engineer',
   description: 'Build services',
   location: 'Bengaluru',
   employmentType: 'FULL_TIME',
   registrationUrl: 'https://example.test/apply',
+  assessmentInstructions: null,
+  skillIds: [],
   criteria: emptyCriteria(),
 });
 
@@ -137,23 +139,22 @@ describeDb('institute administration', () => {
     expect(exported.text).toContain('Asha Verma');
   });
 
-  it('exports a role shortlist as CSV', async () => {
+  it('exports a request shortlist as CSV', async () => {
     const institute = await createInstituteFixture();
     const recruiter = await createRecruiterFixture();
     const student = await createStudentFixture(institute, 'Asha Verma');
 
     const created = await recruiter.client.post('/api/recruiter/requests', {
       instituteId: institute.instituteId,
+      ...requestPayload(),
       title: 'Graduate hiring drive',
-      assessmentInstructions: null,
-      roles: [rolePayload()],
       submit: true,
     });
-    const roleId = created.body.request.roles[0].id as string;
-    await institute.client.post(`/api/institute/requests/${created.body.request.id}/review`, { action: 'APPROVE' });
-    await institute.client.put(`/api/institute/roles/${roleId}/shortlist`, { studentIds: [student.studentId] });
+    const requestId = created.body.request.id as string;
+    await institute.client.post(`/api/institute/requests/${requestId}/review`, { action: 'APPROVE' });
+    await institute.client.put(`/api/institute/requests/${requestId}/shortlist`, { studentIds: [student.studentId] });
 
-    const exported = await institute.client.get(`/api/institute/roles/${roleId}/shortlist/export`);
+    const exported = await institute.client.get(`/api/institute/requests/${requestId}/shortlist/export`);
 
     expect(exported.status).toBe(200);
     expect(exported.text).toContain('Registration no.');

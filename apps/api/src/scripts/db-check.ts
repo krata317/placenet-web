@@ -26,8 +26,7 @@ async function main(): Promise<void> {
     students: number;
     skills: number;
     requests: number;
-    roles: number;
-    notifications: number;
+    announcements: number;
     pending: number;
   }>(
     `SELECT (SELECT count(*)::int FROM institutes WHERE deleted_at IS NULL) AS institutes,
@@ -36,8 +35,7 @@ async function main(): Promise<void> {
             (SELECT count(*)::int FROM students WHERE deleted_at IS NULL) AS students,
             (SELECT count(*)::int FROM skills) AS skills,
             (SELECT count(*)::int FROM hiring_requests) AS requests,
-            (SELECT count(*)::int FROM job_roles) AS roles,
-            (SELECT count(*)::int FROM shortlists WHERE notification_created_at IS NOT NULL) AS notifications,
+            (SELECT count(*)::int FROM announcements) AS announcements,
             (SELECT count(*)::int FROM pending_registrations) AS pending`,
   );
 
@@ -48,8 +46,7 @@ async function main(): Promise<void> {
   console.log(`  Students:            ${counts?.students ?? 0}`);
   console.log(`  Skills:              ${counts?.skills ?? 0}`);
   console.log(`  Hiring requests:     ${counts?.requests ?? 0}`);
-  console.log(`  Job roles:           ${counts?.roles ?? 0}`);
-  console.log(`  Notifications:       ${counts?.notifications ?? 0}`);
+  console.log(`  Announcements:       ${counts?.announcements ?? 0}`);
   console.log(`  Pending sign-ups:    ${counts?.pending ?? 0}`);
 
   const institutes = await db.query<{

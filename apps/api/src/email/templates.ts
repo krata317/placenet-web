@@ -276,16 +276,13 @@ export function hiringRequestInstituteEmail(params: {
   instituteName: string;
   recruiterName: string;
   requestTitle: string;
-  roleCount: number;
   link: string;
 }): RenderedEmail {
   const subject = `New request from ${params.recruiterName}`;
   const html = layout({
     heading: 'New hiring request',
     intro: `<strong>${escapeHtml(params.recruiterName)}</strong> sent “${escapeHtml(params.requestTitle)}” to ${escapeHtml(params.instituteName)}.`,
-    paragraphs: [
-      `${params.roleCount} role${params.roleCount === 1 ? '' : 's'}, with criteria you can check before approving.`,
-    ],
+    paragraphs: ['The academic criteria are ready for you to check before approving.'],
     button: { label: 'Review the request', url: params.link },
     note: 'Shortlisting opens once you approve the request.',
   });
@@ -293,7 +290,6 @@ export function hiringRequestInstituteEmail(params: {
     'New hiring request',
     '',
     `${params.recruiterName} sent "${params.requestTitle}" to ${params.instituteName}.`,
-    `Roles: ${params.roleCount}`,
     '',
     `Review: ${params.link}`,
   ].join('\n');

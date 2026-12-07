@@ -40,9 +40,12 @@ export const hasTestDb = testDbSkipReason === null;
 
 /** Every table this project owns, in an order that TRUNCATE ... CASCADE accepts. */
 const TABLES = [
+  'announcements',
+  'channel_members',
+  'announcement_channels',
   'shortlists',
   'review_events',
-  'job_roles',
+  'request_skills',
   'hiring_requests',
   'student_skills',
   'educations',

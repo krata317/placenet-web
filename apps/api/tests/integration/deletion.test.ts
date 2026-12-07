@@ -21,12 +21,14 @@ if (!hasTestDb) {
 
 const REGISTRATION_URL = 'https://example.test/apply';
 
-const rolePayload = () => ({
+const requestPayload = () => ({
   title: 'Software Engineer',
   description: 'Build services',
   location: 'Bengaluru',
   employmentType: 'FULL_TIME',
   registrationUrl: REGISTRATION_URL,
+  assessmentInstructions: null,
+  skillIds: [],
   criteria: emptyCriteria(),
 });
 
@@ -37,16 +39,15 @@ async function approvedRequest(
 ) {
   const created = await recruiterClient.post('/api/recruiter/requests', {
     instituteId: institute.instituteId,
+    ...requestPayload(),
     title: 'Graduate hiring drive',
-    assessmentInstructions: null,
-    roles: [rolePayload()],
     submit: true,
   });
   expect(created.status).toBe(201);
   const requestId = created.body.request.id as string;
   const approve = await institute.client.post(`/api/institute/requests/${requestId}/review`, { action: 'APPROVE' });
   expect(approve.status).toBe(200);
-  return { requestId, roleId: created.body.request.roles[0].id as string };
+  return { requestId };
 }
 
 /** Moves every scheduled deletion into the past and runs the housekeeping pass. */
@@ -106,9 +107,9 @@ describeDb('scheduled account deletion', () => {
       const institute = await createInstituteFixture();
       const recruiter = await createRecruiterFixture();
       const student = await createStudentFixture(institute, 'Asha Verma');
-      const { roleId } = await approvedRequest(institute, recruiter.client);
+      const { requestId } = await approvedRequest(institute, recruiter.client);
 
-      await institute.client.put(`/api/institute/roles/${roleId}/shortlist`, { studentIds: [student.studentId] });
+      await institute.client.put(`/api/institute/requests/${requestId}/shortlist`, { studentIds: [student.studentId] });
       clearOutbox();
 
       const scheduled = await institute.client.post(`/api/institute/students/${student.studentId}/schedule-deletion`, {
@@ -173,8 +174,8 @@ describeDb('scheduled account deletion', () => {
       const institute = await createInstituteFixture();
       const recruiter = await createRecruiterFixture();
       const student = await createStudentFixture(institute, 'Asha Verma');
-      const { roleId } = await approvedRequest(institute, recruiter.client);
-      await institute.client.put(`/api/institute/roles/${roleId}/shortlist`, { studentIds: [student.studentId] });
+      const { requestId } = await approvedRequest(institute, recruiter.client);
+      await institute.client.put(`/api/institute/requests/${requestId}/shortlist`, { studentIds: [student.studentId] });
 
       await institute.client.post(`/api/institute/students/${student.studentId}/schedule-deletion`, {
         password: ADMIN_PASSWORD,
@@ -194,10 +195,10 @@ describeDb('scheduled account deletion', () => {
       });
       expect(login.status).toBe(401);
 
-      // History survives without personal data.
-      const shortlist = await institute.client.get(`/api/institute/roles/${roleId}/shortlist`);
-      expect(shortlist.body.items[0]).toMatchObject({ studentId: student.studentId, deleted: true, fullName: null });
-      expect(shortlist.body.items[0].email).toBeNull();
+      // The tombstone survives, and the student no longer appears as a candidate.
+      const page = await institute.client.get(`/api/institute/requests/${requestId}/shortlist`);
+      expect(page.status).toBe(200);
+      expect(page.body.candidates.some((candidate: { studentId: string }) => candidate.studentId === student.studentId)).toBe(false);
 
       const tombstone = await db.queryOne<{ institute_id: string }>(
         'SELECT institute_id FROM students WHERE id = $1 AND deleted_at IS NOT NULL',
@@ -300,9 +301,8 @@ describeDb('scheduled account deletion', () => {
       // A second request still waiting for a decision when the account goes.
       const pending = await recruiter.client.post('/api/recruiter/requests', {
         instituteId: institute.instituteId,
+        ...requestPayload(),
         title: 'Second drive',
-        assessmentInstructions: null,
-        roles: [rolePayload()],
         submit: true,
       });
       const pendingId = pending.body.request.id as string;
@@ -458,11 +458,15 @@ describeDb('scheduled account deletion', () => {
         ).status,
       ).toBe(401);
 
-      const skills = await db.queryOne<{ total: number }>(
-        'SELECT count(*)::int AS total FROM skills WHERE institute_id = $1',
+      // Conversations belong to the institute, so they go with it.
+      const channels = await db.queryOne<{ total: number }>(
+        `SELECT count(*)::int AS total
+           FROM announcement_channels c
+           JOIN hiring_requests h ON h.id = c.request_id
+          WHERE h.institute_id = $1`,
         [doomed.instituteId],
       );
-      expect(skills?.total).toBe(0);
+      expect(channels?.total).toBe(0);
 
       // The unrelated institute is untouched.
       const survivorStudents = await survivor.client.get('/api/institute/students');

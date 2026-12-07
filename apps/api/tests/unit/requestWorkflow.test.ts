@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RequestStatus } from '@placenet/shared';
 import { canEdit, canSubmit, requiresNote, resolveReviewTransition, statusText } from '../../src/services/requestWorkflow';
 
-const ALL_STATUSES: RequestStatus[] = ['DRAFT', 'SUBMITTED', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED'];
+const ALL_STATUSES: RequestStatus[] = ['DRAFT', 'SUBMITTED', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED', 'CLOSED'];
 
 describe('resolveReviewTransition', () => {
   it('approves a submitted request', () => {
@@ -85,9 +85,11 @@ describe('requiresNote', () => {
 });
 
 describe('statusText', () => {
-  it('renders a human readable label for every status', () => {
-    expect(statusText('DRAFT')).toBe('draft');
-    expect(statusText('CHANGES_REQUESTED')).toBe('changes requested');
+  it('renders a sentence that fits "This request is …"', () => {
+    expect(statusText('DRAFT')).toBe('a draft');
+    expect(statusText('SUBMITTED')).toBe('waiting for a decision');
+    expect(statusText('CHANGES_REQUESTED')).toBe('sent back for changes');
     expect(statusText('REJECTED')).toBe('rejected');
+    expect(statusText('CLOSED')).toBe('closed');
   });
 });

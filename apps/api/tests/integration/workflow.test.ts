@@ -1,8 +1,10 @@
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectTestDatabase, disconnectTestDatabase, hasTestDb, resetDatabase, testDbSkipReason } from '../helpers/db';
-import { createInstituteFixture, createRecruiterFixture, createStudentFixture, type InstituteFixture } from '../helpers/fixtures';
-import { clearOutbox } from '../../src/email/mailer';
-import { emptyCriteria } from '@placenet/shared';
+import { createInstituteFixture, createRecruiterFixture, createStudentFixture } from '../helpers/fixtures';
+import { clearOutbox, getOutbox } from '../../src/email/mailer';
+import { announcementService } from '../../src/services/announcement.service';
+import { db } from '../../src/db/pool';
+import type { HiringRequest, ShortlistPage, StudentRequest } from '@placenet/shared';
 
 const describeDb = hasTestDb ? describe : describe.skip;
 
@@ -10,107 +12,75 @@ if (!hasTestDb) {
   console.warn(`[workflow.test] ${testDbSkipReason}`);
 }
 
-const REGISTRATION_URL = 'https://northwind.example.com/careers/apply';
+const REGISTRATION_URL = 'https://example.test/apply';
 
-const rolePayload = (skillIds: string[], overrides: Record<string, unknown> = {}) => ({
+const requestPayload = (overrides: Record<string, unknown> = {}) => ({
   title: 'Software Engineer',
   description: 'Build and maintain backend services.',
   location: 'Bengaluru',
   employmentType: 'FULL_TIME',
   registrationUrl: REGISTRATION_URL,
+  assessmentInstructions: 'One online round.',
+  skillIds: [] as string[],
   criteria: {
-    ...emptyCriteria(),
     minClass10Percentage: 60,
     minClass12Percentage: 60,
-    courseScoreType: 'CGPA',
-    minCourseScore: 7,
-    courseScoreScale: 10,
+    courseScoreType: null,
+    minCourseScore: 70,
+    courseScoreScale: null,
+    allowedCourseIds: [] as string[],
+    graduationYears: [] as number[],
     maxActiveBacklogs: 1,
-    skillMode: 'ANY',
-    optionalSkillIds: skillIds,
-    ...overrides,
+    femaleOnly: false,
   },
+  ...overrides,
 });
 
-async function completeProfile(
-  student: Awaited<ReturnType<typeof createStudentFixture>>,
-  skillIds: string[],
-  options: { class12?: number | null; cgpa?: number; backlogs?: number | null; courseId?: string } = {},
-) {
-  await student.client.put('/api/student/me/profile', {
-    fullName: 'Asha Verma',
-    dateOfBirth: '2004-05-12',
-    gender: 'FEMALE',
-    resumeUrl: 'https://example.com/resume.pdf',
-    phone: '9876500001',
-    city: 'Bengaluru',
-    state: 'Karnataka',
-  });
-  await student.client.put('/api/student/me/education/CLASS_10', { board: 'CBSE', passingYear: 2020, scoreValue: 88 });
-  if (options.class12 !== null) {
-    await student.client.put('/api/student/me/education/CLASS_12', {
-      board: 'CBSE',
-      stream: 'Science',
-      passingYear: 2022,
-      scoreValue: options.class12 ?? 84,
-    });
-  }
-  await student.client.put('/api/student/me/education/ONGOING', {
+type Institute = Awaited<ReturnType<typeof createInstituteFixture>>;
+type Student = Awaited<ReturnType<typeof createStudentFixture>>;
+
+/** A student with a full academic record, ready to be evaluated. */
+async function completeStudent(
+  institute: Institute,
+  options: { fullName?: string; gender?: 'MALE' | 'FEMALE'; score?: number; backlogs?: number; courseId: string },
+): Promise<Student> {
+  const student = await createStudentFixture(institute, options.fullName ?? 'Asha Verma');
+  const setup = await student.client.post('/api/student/me/setup', {
+    gender: options.gender ?? 'FEMALE',
+    resumeUrl: 'https://example.test/resume.pdf',
     courseId: options.courseId,
-    passingYear: 2026,
-    scoreValue: options.cgpa ?? 8.4,
-    activeBacklogs: options.backlogs ?? 0,
+    minorCourseId: null,
+    class10: { board: 'CBSE', passingYear: 2020, scoreValue: 88 },
+    class12: { board: 'CBSE', stream: 'Science', passingYear: 2022, scoreValue: 84 },
+    course: { passingYear: 2026, scoreValue: options.score ?? 82, activeBacklogs: options.backlogs ?? 0 },
+    minor: null,
   });
-  if (skillIds.length > 0) {
-    await student.client.put('/api/student/me/skills', { skillIds });
-  }
+  if (setup.status !== 200) throw new Error(`Student setup failed: ${JSON.stringify(setup.body)}`);
+  return student;
 }
 
-interface Pipeline {
-  institute: InstituteFixture;
-  recruiter: Awaited<ReturnType<typeof createRecruiterFixture>>;
-  student: Awaited<ReturnType<typeof createStudentFixture>>;
-  weakStudent: Awaited<ReturnType<typeof createStudentFixture>>;
-  requestId: string;
-  roleId: string;
-  skillId: string;
+async function createCourse(institute: Institute, name = 'B.Tech Computer Science'): Promise<string> {
+  const response = await institute.client.post('/api/institute/courses', { name });
+  expect(response.status).toBe(201);
+  return response.body.course.id as string;
 }
 
-async function buildPipeline(): Promise<Pipeline> {
-  const institute = await createInstituteFixture({ scoreType: 'CGPA', scoreScale: 10 });
-  const recruiter = await createRecruiterFixture();
-
-  const skill = await institute.client.post('/api/institute/skills', { name: 'JavaScript' });
-  expect(skill.status).toBe(201);
-  const skillId = skill.body.skill.id as string;
-
-  const course = await institute.client.post('/api/institute/courses', { name: 'B.Tech Computer Science' });
-  expect(course.status).toBe(201);
-  const courseId = course.body.course.id as string;
-
-  const student = await createStudentFixture(institute, 'Asha Verma');
-  await completeProfile(student, [skillId], { courseId });
-
-  const weakStudent = await createStudentFixture(institute, 'Rohit Sharma');
-  await completeProfile(weakStudent, [skillId], { class12: null, cgpa: 6.1, courseId });
-
-  const created = await recruiter.client.post('/api/recruiter/requests', {
-    instituteId: institute.instituteId,
-    title: 'Graduate hiring drive',
-    assessmentInstructions: 'Complete the online assessment within 48 hours.',
-    roles: [rolePayload([skillId], { allowedCourseIds: [courseId], femaleOnly: true })],
+async function submitRequest(
+  recruiterClient: Awaited<ReturnType<typeof createRecruiterFixture>>['client'],
+  instituteId: string,
+  overrides: Record<string, unknown> = {},
+): Promise<HiringRequest> {
+  const response = await recruiterClient.post('/api/recruiter/requests', {
+    instituteId,
+    ...requestPayload(overrides),
     submit: true,
   });
-  expect(created.status).toBe(201);
-
-  const requestId = created.body.request.id as string;
-  const roleId = created.body.request.roles[0].id as string;
-
-  const review = await institute.client.post(`/api/institute/requests/${requestId}/review`, { action: 'APPROVE' });
-  expect(review.status).toBe(200);
-
-  return { institute, recruiter, student, weakStudent, requestId, roleId, skillId };
+  expect(response.status).toBe(201);
+  return response.body.request as HiringRequest;
 }
+
+const channelOf = (request: HiringRequest, kind: 'RECRUITER_INSTITUTE' | 'INSTITUTE_STUDENTS') =>
+  request.channels.find((channel) => channel.kind === kind) ?? null;
 
 describeDb('hiring request pipeline', () => {
   beforeAll(async () => {
@@ -126,232 +96,330 @@ describeDb('hiring request pipeline', () => {
     clearOutbox();
   });
 
-  it('delivers a request to the institute it was addressed to', async () => {
-    const pipeline = await buildPipeline();
-
-    const list = await pipeline.institute.client.get('/api/institute/requests');
-    expect(list.status).toBe(200);
-    expect(list.body.items).toHaveLength(1);
-    expect(list.body.items[0].recruiterName).toBe(pipeline.recruiter.companyName);
-    expect(list.body.items[0].status).toBe('APPROVED');
-  });
-
-  it('evaluates students against the criteria and explains failures', async () => {
-    const pipeline = await buildPipeline();
-
-    const response = await pipeline.institute.client.get(`/api/institute/roles/${pipeline.roleId}/candidates?eligibleOnly=false`);
-    expect(response.status).toBe(200);
-
-    const candidates = response.body.candidates as { studentId: string; eligible: boolean; checks: { key: string; status: string }[] }[];
-    const strong = candidates.find((candidate) => candidate.studentId === pipeline.student.studentId);
-    const weak = candidates.find((candidate) => candidate.studentId === pipeline.weakStudent.studentId);
-
-    expect(strong?.eligible).toBe(true);
-    expect(weak?.eligible).toBe(false);
-    expect(weak?.checks.find((check) => check.key === 'class12')?.status).toBe('MISSING');
-    expect(weak?.checks.find((check) => check.key === 'courseScore')?.status).toBe('FAIL');
-  });
-
-  it('returns the recruiter and request context the shortlist page renders', async () => {
-    // The institute shortlist page crashed to a blank screen because the API
-    // sends `recruiter` while the page read `company`. This pins the contract.
-    const pipeline = await buildPipeline();
-
-    const response = await pipeline.institute.client.get(`/api/institute/roles/${pipeline.roleId}/candidates`);
-    expect(response.status).toBe(200);
-
-    expect(response.body.recruiter).toEqual({
-      id: pipeline.recruiter.recruiterId,
-      name: pipeline.recruiter.companyName,
-    });
-    expect(response.body).not.toHaveProperty('company');
-    expect(response.body.request).toMatchObject({ id: pipeline.requestId, status: 'APPROVED' });
-    expect(response.body.role.id).toBe(pipeline.roleId);
-    expect(typeof response.body.totalStudents).toBe('number');
-    expect(typeof response.body.eligibleCount).toBe('number');
-    expect(Array.isArray(response.body.candidates)).toBe(true);
-  });
-
-  it('shortlists without notifying, then dispatches with a notification', async () => {
-    const pipeline = await buildPipeline();
-
-    const saved = await pipeline.institute.client.put(`/api/institute/roles/${pipeline.roleId}/shortlist`, {
-      studentIds: [pipeline.student.studentId],
-    });
-    expect(saved.status).toBe(200);
-    expect(saved.body.count).toBe(1);
-
-    const beforeDispatch = await pipeline.student.client.get('/api/student/me/notifications');
-    expect(beforeDispatch.body.total).toBe(0);
-
-    const dispatch = await pipeline.institute.client.post(`/api/institute/roles/${pipeline.roleId}/dispatch`, {
-      studentIds: [pipeline.student.studentId],
-    });
-    expect(dispatch.status).toBe(201);
-    expect(dispatch.body.dispatched).toBe(1);
-
-    const afterDispatch = await pipeline.student.client.get('/api/student/me/notifications');
-    expect(afterDispatch.body.total).toBe(1);
-    expect(afterDispatch.body.items[0].recruiterName).toBe(pipeline.recruiter.companyName);
-  });
-
-  it('refuses to dispatch the same role twice', async () => {
-    const pipeline = await buildPipeline();
-
-    const first = await pipeline.institute.client.post(`/api/institute/roles/${pipeline.roleId}/dispatch`, {
-      studentIds: [pipeline.student.studentId],
-    });
-    expect(first.status).toBe(201);
-
-    const second = await pipeline.institute.client.post(`/api/institute/roles/${pipeline.roleId}/dispatch`, {
-      studentIds: [pipeline.student.studentId],
-    });
-    expect(second.status).toBe(409);
-
-    const notifications = await pipeline.student.client.get('/api/student/me/notifications');
-    expect(notifications.body.total).toBe(1);
-  });
-
-  it('re-checks eligibility at dispatch time', async () => {
-    const pipeline = await buildPipeline();
-
-    const response = await pipeline.institute.client.post(`/api/institute/roles/${pipeline.roleId}/dispatch`, {
-      studentIds: [pipeline.weakStudent.studentId],
-    });
-
-    expect(response.status).toBe(409);
-    expect(response.body.error.details.ineligible).toHaveLength(1);
-  });
-
-  it('lets a student mark a notification as read', async () => {
-    const pipeline = await buildPipeline();
-    await pipeline.institute.client.post(`/api/institute/roles/${pipeline.roleId}/dispatch`, {
-      studentIds: [pipeline.student.studentId],
-    });
-
-    const before = await pipeline.student.client.get('/api/student/me/dashboard');
-    expect(before.body.unreadNotifications).toBe(1);
-
-    const notificationId = before.body.recentNotifications[0].id as string;
-    const read = await pipeline.student.client.post(`/api/student/me/notifications/${notificationId}/read`);
-    expect(read.status).toBe(200);
-
-    const after = await pipeline.student.client.get('/api/student/me/dashboard');
-    expect(after.body.unreadNotifications).toBe(0);
-  });
-
-  it('does not let another student read the notification', async () => {
-    const pipeline = await buildPipeline();
-    await pipeline.institute.client.post(`/api/institute/roles/${pipeline.roleId}/dispatch`, {
-      studentIds: [pipeline.student.studentId],
-    });
-
-    const dashboard = await pipeline.student.client.get('/api/student/me/dashboard');
-    const notificationId = dashboard.body.recentNotifications[0].id as string;
-
-    const attempt = await pipeline.weakStudent.client.post(`/api/student/me/notifications/${notificationId}/read`);
-    expect(attempt.status).toBe(404);
-  });
-
-  it('locks an approved request against recruiter edits', async () => {
-    const pipeline = await buildPipeline();
-
-    const attempt = await pipeline.recruiter.client.put(`/api/recruiter/requests/${pipeline.requestId}`, {
-      title: 'Edited after approval',
-      roles: [rolePayload([pipeline.skillId])],
-    });
-
-    expect(attempt.status).toBe(409);
-  });
-
-  it('only allows a legal review transition', async () => {
-    const pipeline = await buildPipeline();
-
-    const again = await pipeline.institute.client.post(`/api/institute/requests/${pipeline.requestId}/review`, { action: 'APPROVE' });
-    expect(again.status).toBe(409);
-  });
-
-  it('requires a note when returning a request for changes', async () => {
+  it('sends a request, opens the recruiter conversation and emails both sides', async () => {
     const institute = await createInstituteFixture();
     const recruiter = await createRecruiterFixture();
-    const skill = await institute.client.post('/api/institute/skills', { name: 'SQL' });
+    await createCourse(institute);
 
-    const created = await recruiter.client.post('/api/recruiter/requests', {
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+
+    expect(request.status).toBe('SUBMITTED');
+    expect(request.skills).toEqual([]);
+
+    const chat = channelOf(request, 'RECRUITER_INSTITUTE');
+    expect(chat).not.toBeNull();
+
+    const thread = await recruiter.client.get(`/api/announcements/channels/${chat?.id}`);
+    expect(thread.status).toBe(200);
+    expect(thread.body.messages[0].kind).toBe('SYSTEM');
+    expect(thread.body.messages[0].body).toMatch(/sent this request/i);
+
+    const recipients = getOutbox().map((message: { to: string }) => message.to);
+    expect(recipients).toContain(institute.adminEmail);
+    expect(recipients).toContain(recruiter.email);
+  });
+
+  it('keeps a draft private until it is submitted', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+
+    const draft = await recruiter.client.post('/api/recruiter/requests', {
       instituteId: institute.instituteId,
-      title: 'Draft drive',
-      roles: [rolePayload([skill.body.skill.id])],
-      submit: true,
-    });
-    const requestId = created.body.request.id as string;
-
-    const withoutNote = await institute.client.post(`/api/institute/requests/${requestId}/review`, { action: 'REQUEST_CHANGES' });
-    expect(withoutNote.status).toBe(400);
-
-    const withNote = await institute.client.post(`/api/institute/requests/${requestId}/review`, {
-      action: 'REQUEST_CHANGES',
-      note: 'Please add the internship role.',
-    });
-    expect(withNote.status).toBe(200);
-    expect(withNote.body.request.status).toBe('CHANGES_REQUESTED');
-  });
-
-  it('shows the dispatch in the institute history with read counts', async () => {
-    const pipeline = await buildPipeline();
-    await pipeline.institute.client.post(`/api/institute/roles/${pipeline.roleId}/dispatch`, {
-      studentIds: [pipeline.student.studentId],
-    });
-
-    const history = await pipeline.institute.client.get('/api/institute/dispatches');
-    expect(history.status).toBe(200);
-    const entry = (history.body.items as { roleId: string; recipientCount: number; readCount: number }[]).find(
-      (item) => item.roleId === pipeline.roleId,
-    );
-    expect(entry).toBeTruthy();
-    expect(entry?.recipientCount).toBe(1);
-    expect(entry?.readCount).toBe(0);
-  });
-
-  it('sends one recruiter account to several institutes', async () => {
-    const northfield = await createInstituteFixture();
-    const lakeside = await createInstituteFixture({ name: 'Lakeside Institute' });
-    const recruiter = await createRecruiterFixture();
-
-    const toA = await recruiter.client.post('/api/recruiter/requests', {
-      instituteId: northfield.instituteId,
-      title: 'Northfield drive',
-      roles: [rolePayload([])],
-      submit: true,
-    });
-    const toB = await recruiter.client.post('/api/recruiter/requests', {
-      instituteId: lakeside.instituteId,
-      title: 'Lakeside drive',
-      roles: [rolePayload([])],
-      submit: true,
-    });
-
-    expect(toA.status).toBe(201);
-    expect(toB.status).toBe(201);
-
-    const northfieldList = await northfield.client.get('/api/institute/requests');
-    const lakesideList = await lakeside.client.get('/api/institute/requests');
-
-    expect(northfieldList.body.items).toHaveLength(1);
-    expect(northfieldList.body.items[0].title).toBe('Northfield drive');
-    expect(lakesideList.body.items).toHaveLength(1);
-    expect(lakesideList.body.items[0].title).toBe('Lakeside drive');
-
-    const recruiterList = await recruiter.client.get('/api/recruiter/requests');
-    expect(recruiterList.body.items).toHaveLength(2);
-  });
-
-  it('rejects a request addressed to an unknown institute', async () => {
-    const recruiter = await createRecruiterFixture();
-    const response = await recruiter.client.post('/api/recruiter/requests', {
-      instituteId: 'ins_missing',
-      title: 'Nowhere',
-      roles: [rolePayload([])],
+      ...requestPayload(),
       submit: false,
     });
-    expect(response.status).toBe(400);
+    expect(draft.status).toBe(201);
+    expect(draft.body.request.status).toBe('DRAFT');
+
+    const visible = await institute.client.get('/api/institute/requests');
+    expect(visible.body.items).toHaveLength(0);
+  });
+
+  it('lets the institute request changes, and the recruiter resend', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+
+    const changes = await institute.client.post(`/api/institute/requests/${request.id}/review`, {
+      action: 'REQUEST_CHANGES',
+      note: 'Please raise the Class 12 bar.',
+    });
+    expect(changes.status).toBe(200);
+    expect(changes.body.request.status).toBe('CHANGES_REQUESTED');
+
+    const list = await recruiter.client.get('/api/recruiter/requests?group=ACTIVE');
+    expect(list.body.items[0].status).toBe('CHANGES_REQUESTED');
+    expect(list.body.items[0].reviewNote).toMatch(/Class 12/);
+
+    const edited = await recruiter.client.put(`/api/recruiter/requests/${request.id}`, {
+      ...requestPayload({ criteria: { ...requestPayload().criteria, minClass12Percentage: 75 } }),
+      submit: true,
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.request.status).toBe('SUBMITTED');
+    expect(edited.body.request.criteria.minClass12Percentage).toBe(75);
+  });
+
+  it('requires a note when rejecting, and moves the request to closed', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+
+    const rejected = await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'REJECT' });
+    expect(rejected.status).toBe(400);
+
+    const withNote = await institute.client.post(`/api/institute/requests/${request.id}/review`, {
+      action: 'REJECT',
+      note: 'We are not taking this profile this year.',
+    });
+    expect(withNote.status).toBe(200);
+    expect(withNote.body.request.status).toBe('REJECTED');
+
+    expect((await institute.client.get('/api/institute/requests?group=ACTIVE')).body.items).toHaveLength(0);
+    expect((await institute.client.get('/api/institute/requests?group=CLOSED')).body.items).toHaveLength(1);
+  });
+
+  it('evaluates candidates on academics only, and honours female-only requests', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const courseId = await createCourse(institute);
+
+    const asha = await completeStudent(institute, { courseId, score: 82 });
+    const rohit = await completeStudent(institute, { fullName: 'Rohit Sharma', gender: 'MALE', courseId, score: 90 });
+    const low = await completeStudent(institute, { fullName: 'Neha Rao', courseId, score: 55 });
+
+    const request = await submitRequest(recruiter.client, institute.instituteId, {
+      criteria: { ...requestPayload().criteria, femaleOnly: true },
+    });
+    await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'APPROVE' });
+
+    const page = await institute.client.get(`/api/institute/requests/${request.id}/shortlist`);
+    expect(page.status).toBe(200);
+    const data = page.body as ShortlistPage;
+
+    const byId = new Map(data.candidates.map((candidate) => [candidate.studentId, candidate]));
+    expect(byId.get(asha.studentId)?.eligible).toBe(true);
+    expect(byId.get(rohit.studentId)?.eligible).toBe(false);
+    expect(byId.get(low.studentId)?.eligible).toBe(false);
+    expect(byId.get(rohit.studentId)?.reasons.join(' ')).toMatch(/female applicants only/i);
+  });
+
+  it('dispatches a shortlist, opens the student conversation and shows the request to each student', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const courseId = await createCourse(institute);
+    const asha = await completeStudent(institute, { courseId });
+    const rohit = await completeStudent(institute, { fullName: 'Rohit Sharma', courseId });
+
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+    await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'APPROVE' });
+
+    const dispatched = await institute.client.post(`/api/institute/requests/${request.id}/shortlist/dispatch`, {
+      studentIds: [asha.studentId, rohit.studentId],
+      message: 'Interviews start on Monday.',
+    });
+    expect(dispatched.status).toBe(201);
+    expect(dispatched.body.dispatched).toBe(2);
+
+    const ashaRequests = await asha.client.get('/api/student/me/requests?group=ACTIVE');
+    expect(ashaRequests.status).toBe(200);
+    expect(ashaRequests.body.items).toHaveLength(1);
+
+    const item = ashaRequests.body.items[0] as StudentRequest;
+    expect(item.id).toBe(request.id);
+    expect(item.skillMatch.percent).toBeNull();
+
+    const chat = item.channels.find((channel) => channel.kind === 'INSTITUTE_STUDENTS');
+    expect(chat).toBeTruthy();
+
+    const thread = await asha.client.get(`/api/announcements/channels/${chat?.id}`);
+    expect(thread.status).toBe(200);
+    expect(thread.body.messages[0].body).toMatch(/shortlisted you/i);
+    expect(thread.body.messages[0].body).toMatch(/Interviews start on Monday/);
+    expect(thread.body.channel.canPost).toBe(false);
+
+    const recruiterView = await recruiter.client.get(`/api/recruiter/requests/${request.id}`);
+    const recruiterChat = channelOf(recruiterView.body.request, 'RECRUITER_INSTITUTE');
+    const recruiterThread = await recruiter.client.get(`/api/announcements/channels/${recruiterChat?.id}`);
+    expect(recruiterThread.body.messages.at(-1).body).toMatch(/dispatched a shortlist of 2/i);
+
+    const outsider = await completeStudent(institute, { fullName: 'Kabir Singh', courseId });
+    expect((await outsider.client.get('/api/student/me/requests?group=ACTIVE')).body.items).toHaveLength(0);
+  });
+
+  it('lets the institute write to students, and refuses a student reply', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const courseId = await createCourse(institute);
+    const asha = await completeStudent(institute, { courseId });
+
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+    await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'APPROVE' });
+    await institute.client.post(`/api/institute/requests/${request.id}/shortlist/dispatch`, {
+      studentIds: [asha.studentId],
+      message: null,
+    });
+
+    const list = await institute.client.get('/api/institute/requests');
+    const studentChat = channelOf(list.body.items[0], 'INSTITUTE_STUDENTS');
+    expect(studentChat).toBeTruthy();
+
+    const posted = await institute.client.post(`/api/announcements/channels/${studentChat?.id}/messages`, {
+      body: 'Bring two copies of your resume.',
+    });
+    expect(posted.status).toBe(201);
+
+    const ashaChat = (await asha.client.get('/api/student/me/requests?group=ACTIVE')).body.items[0].channels.find(
+      (channel: { kind: string }) => channel.kind === 'INSTITUTE_STUDENTS',
+    );
+    const ashaThread = await asha.client.get(`/api/announcements/channels/${ashaChat.id}`);
+    expect(ashaThread.body.messages.at(-1).body).toMatch(/two copies/);
+
+    const reply = await asha.client.post(`/api/announcements/channels/${ashaChat.id}/messages`, { body: 'Thank you!' });
+    expect(reply.status).toBe(403);
+  });
+
+  it('closes a request only when both sides agree', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const courseId = await createCourse(institute);
+    const asha = await completeStudent(institute, { courseId });
+
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+    await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'APPROVE' });
+    await institute.client.post(`/api/institute/requests/${request.id}/shortlist/dispatch`, {
+      studentIds: [asha.studentId],
+      message: null,
+    });
+
+    const recruiterChat = channelOf(
+      (await recruiter.client.get(`/api/recruiter/requests/${request.id}`)).body.request,
+      'RECRUITER_INSTITUTE',
+    );
+
+    const asked = await recruiter.client.post(`/api/announcements/channels/${recruiterChat?.id}/closure`, {
+      action: 'REQUEST',
+      note: 'We have filled the role.',
+    });
+    expect(asked.status).toBe(200);
+
+    expect((await recruiter.client.get(`/api/recruiter/requests/${request.id}`)).body.request.status).toBe('APPROVED');
+
+    const approved = await institute.client.post(`/api/announcements/channels/${recruiterChat?.id}/closure`, {
+      action: 'APPROVE',
+    });
+    expect(approved.status).toBe(200);
+
+    const closed = await recruiter.client.get(`/api/recruiter/requests/${request.id}`);
+    expect(closed.body.request.status).toBe('CLOSED');
+    expect(closed.body.request.closedAt).toBeTruthy();
+
+    const studentList = await asha.client.get('/api/student/me/requests?group=CLOSED');
+    expect(studentList.body.items).toHaveLength(1);
+    expect(studentList.body.items[0].channels[0].closedAt).toBeTruthy();
+  });
+
+  it('declining a closure keeps the request open', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+    await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'APPROVE' });
+
+    const chat = channelOf(
+      (await recruiter.client.get(`/api/recruiter/requests/${request.id}`)).body.request,
+      'RECRUITER_INSTITUTE',
+    );
+    await recruiter.client.post(`/api/announcements/channels/${chat?.id}/closure`, { action: 'REQUEST' });
+    await institute.client.post(`/api/announcements/channels/${chat?.id}/closure`, { action: 'DECLINE' });
+
+    const after = await recruiter.client.get(`/api/recruiter/requests/${request.id}`);
+    expect(after.body.request.status).toBe('APPROVED');
+    expect(after.body.request.closureRequestedBy).toBeNull();
+  });
+
+  it('deletes a conversation 90 days after it was closed', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+    await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'APPROVE' });
+
+    const chat = channelOf(
+      (await recruiter.client.get(`/api/recruiter/requests/${request.id}`)).body.request,
+      'RECRUITER_INSTITUTE',
+    );
+    await recruiter.client.post(`/api/announcements/channels/${chat?.id}/closure`, { action: 'REQUEST' });
+    await institute.client.post(`/api/announcements/channels/${chat?.id}/closure`, { action: 'APPROVE' });
+
+    expect(await announcementService.purgeExpired()).toBe(0);
+
+    const longAgo = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString();
+    await db.execute('UPDATE announcement_channels SET closed_at = $1 WHERE request_id = $2', [longAgo, request.id]);
+
+    expect(await announcementService.purgeExpired()).toBe(1);
+
+    const after = await recruiter.client.get(`/api/recruiter/requests/${request.id}`);
+    expect(after.status).toBe(200);
+    expect(after.body.request.channels).toHaveLength(0);
+  });
+
+  it('keeps a conversation private to its members', async () => {
+    const institute = await createInstituteFixture();
+    const other = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+
+    const chat = channelOf(request, 'RECRUITER_INSTITUTE');
+    expect((await other.client.get(`/api/announcements/channels/${chat?.id}`)).status).toBe(404);
+    expect(
+      (await other.client.post(`/api/announcements/channels/${chat?.id}/messages`, { body: 'Hello' })).status,
+    ).toBe(404);
+  });
+
+  it('counts unread messages and clears them when the conversation is opened', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+    const chat = channelOf(request, 'RECRUITER_INSTITUTE');
+
+    expect((await institute.client.get('/api/announcements/unread')).body.unread).toBe(1);
+
+    await institute.client.get(`/api/announcements/channels/${chat?.id}`);
+    expect((await institute.client.get('/api/announcements/unread')).body.unread).toBe(0);
+  });
+
+  it('re-checks eligibility at dispatch and refuses an ineligible student', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const courseId = await createCourse(institute);
+    await completeStudent(institute, { fullName: 'Zara Khan', courseId, score: 95 });
+    await completeStudent(institute, { fullName: 'Low Score', courseId, score: 10 });
+
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+    await institute.client.post(`/api/institute/requests/${request.id}/review`, { action: 'APPROVE' });
+
+    const page = await institute.client.get(`/api/institute/requests/${request.id}/shortlist`);
+    const eligible = (page.body as ShortlistPage).candidates.filter((candidate) => candidate.eligible);
+    expect(eligible).toHaveLength(1);
+
+    const ineligibleId = (page.body as ShortlistPage).candidates.find((candidate) => !candidate.eligible)?.studentId;
+    const forced = await institute.client.post(`/api/institute/requests/${request.id}/shortlist/dispatch`, {
+      studentIds: [ineligibleId],
+      message: null,
+    });
+    expect(forced.status).toBe(409);
+  });
+
+  it('refuses a shortlist before the request is approved', async () => {
+    const institute = await createInstituteFixture();
+    const recruiter = await createRecruiterFixture();
+    const courseId = await createCourse(institute);
+    const asha = await completeStudent(institute, { courseId });
+    const request = await submitRequest(recruiter.client, institute.instituteId);
+
+    const response = await institute.client.post(`/api/institute/requests/${request.id}/shortlist/dispatch`, {
+      studentIds: [asha.studentId],
+      message: null,
+    });
+    expect(response.status).toBe(409);
   });
 });
