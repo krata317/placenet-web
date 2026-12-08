@@ -10,7 +10,6 @@ import {
   studentSetupSchema,
 } from '@placenet/shared';
 import { studentService } from '../services/student.service';
-import { requestService } from '../services/request.service';
 import { asyncHandler, parseBody, parseQuery } from '../lib/validation';
 import { currentInstituteId, currentUser, requireAuth, requireRole } from '../middleware/auth';
 import { badRequest } from '../lib/errors';
@@ -141,7 +140,7 @@ studentRouter.get(
   '/me/requests/:id',
   asyncHandler(async (req, res) => {
     const { id } = parseBody(requestParamsSchema, req.params);
-    const request = await requestService.getForStudent(id, currentUser(req).id, currentInstituteId(req));
+    const request = await studentService.requestDetail(id, currentUser(req).id, currentInstituteId(req));
     res.json({ request });
   }),
 );

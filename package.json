@@ -27,8 +27,7 @@
     "typecheck": "npm run typecheck --workspace @placenet/shared && npm run typecheck --workspace @placenet/api && npm run typecheck --workspace @placenet/web",
     "db:reset": "tsx apps/api/src/scripts/reset-db.ts",
     "db:seed": "tsx apps/api/src/scripts/seed-institute.ts",
-    "test:e2e": "playwright test",
-    "db:skills": "npm run db:skills --workspace @placenet/api"
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "concurrently": "^9.0.1",

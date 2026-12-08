@@ -1,3 +1,4 @@
+import { SKILL_COUNT } from '@placenet/shared';
 import { closePool, currentDatabaseUrl, db, verifyConnectivity } from '../db/pool';
 import { institutionCount } from '../data/aishe';
 
@@ -24,7 +25,6 @@ async function main(): Promise<void> {
     admins: number;
     recruiters: number;
     students: number;
-    skills: number;
     requests: number;
     announcements: number;
     pending: number;
@@ -33,7 +33,6 @@ async function main(): Promise<void> {
             (SELECT count(*)::int FROM institute_admins) AS admins,
             (SELECT count(*)::int FROM recruiters WHERE deleted_at IS NULL) AS recruiters,
             (SELECT count(*)::int FROM students WHERE deleted_at IS NULL) AS students,
-            (SELECT count(*)::int FROM skills) AS skills,
             (SELECT count(*)::int FROM hiring_requests) AS requests,
             (SELECT count(*)::int FROM announcements) AS announcements,
             (SELECT count(*)::int FROM pending_registrations) AS pending`,
@@ -44,7 +43,7 @@ async function main(): Promise<void> {
   console.log(`  Institute admins:    ${counts?.admins ?? 0}`);
   console.log(`  Recruiters:          ${counts?.recruiters ?? 0}`);
   console.log(`  Students:            ${counts?.students ?? 0}`);
-  console.log(`  Skills:              ${counts?.skills ?? 0}`);
+  console.log(`  Skills:              ${SKILL_COUNT} (built into the code)`);
   console.log(`  Hiring requests:     ${counts?.requests ?? 0}`);
   console.log(`  Announcements:       ${counts?.announcements ?? 0}`);
   console.log(`  Pending sign-ups:    ${counts?.pending ?? 0}`);

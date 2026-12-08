@@ -212,10 +212,10 @@ export const RecruiterRequestEditorPage = () => {
 
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Minimum Class 10 %" htmlFor="minClass10Percentage" error={errors.minClass10Percentage?.message}>
-                <Input id="minClass10Percentage" inputMode="decimal" placeholder="60" {...register('minClass10Percentage')} />
+                <Input id="minClass10Percentage" inputMode="decimal" placeholder="e.g. 60" {...register('minClass10Percentage')} />
               </Field>
               <Field label="Minimum Class 12 %" htmlFor="minClass12Percentage" error={errors.minClass12Percentage?.message}>
-                <Input id="minClass12Percentage" inputMode="decimal" placeholder="60" {...register('minClass12Percentage')} />
+                <Input id="minClass12Percentage" inputMode="decimal" placeholder="e.g. 60" {...register('minClass12Percentage')} />
               </Field>
               <Field
                 label="Minimum course score"
@@ -229,13 +229,13 @@ export const RecruiterRequestEditorPage = () => {
                     : undefined
                 }
               >
-                <Input id="minCourseScore" inputMode="decimal" placeholder="7.0" {...register('minCourseScore')} />
+                <Input id="minCourseScore" inputMode="decimal" placeholder="e.g. 7.0" {...register('minCourseScore')} />
               </Field>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Maximum active backlogs" htmlFor="maxActiveBacklogs" error={errors.maxActiveBacklogs?.message}>
-                <Input id="maxActiveBacklogs" inputMode="numeric" placeholder="0" {...register('maxActiveBacklogs')} />
+                <Input id="maxActiveBacklogs" inputMode="numeric" placeholder="e.g. 0" {...register('maxActiveBacklogs')} />
               </Field>
               <Field
                 label="Graduation years"
@@ -243,7 +243,7 @@ export const RecruiterRequestEditorPage = () => {
                 error={errors.graduationYears?.message}
                 hint="Comma separated, e.g. 2026, 2027. Empty means any year."
               >
-                <Input id="graduationYears" placeholder="2026, 2027" {...register('graduationYears')} />
+                <Input id="graduationYears" placeholder="e.g. 2026, 2027" {...register('graduationYears')} />
               </Field>
             </div>
 

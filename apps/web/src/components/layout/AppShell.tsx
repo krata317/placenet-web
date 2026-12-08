@@ -73,10 +73,20 @@ export const AppShell = ({
 
   const currentSection = useMemo(() => {
     const settings = { to: settingsPath(user?.role), label: 'Settings' };
+    // An index route (`end: true`) only matches its own path; otherwise every
+    // sub-page of the workspace would be labelled "Overview".
+    const matches = (item: { to: string; end?: boolean }) =>
+      item.end
+        ? location.pathname === item.to
+        : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+
     const match = [...navItems, settings]
       .sort((a, b) => b.to.length - a.to.length)
-      .find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
-    return match?.label ?? roleLabel;
+      .find(matches);
+    if (match) return match.label;
+    // Conversations belong to a request, so they have no nav entry of their own.
+    if (location.pathname.includes('/chats/')) return 'Conversation';
+    return roleLabel;
   }, [location.pathname, navItems, roleLabel, user?.role]);
 
   // The header and the sidebar footer identify the workspace: an institute

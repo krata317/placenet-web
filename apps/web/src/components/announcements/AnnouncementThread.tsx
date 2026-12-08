@@ -252,7 +252,11 @@ export const AnnouncementThread = ({
                     rows={3}
                     value={draft}
                     maxLength={2000}
-                    placeholder="Write an announcement. Plain text only."
+                    placeholder={
+                      channel.kind === 'INSTITUTE_STUDENTS'
+                        ? 'Write an announcement for the shortlisted students.'
+                        : 'Write a message. Plain text only.'
+                    }
                     onChange={(event) => setDraft(event.target.value)}
                   />
                   <div className="flex items-center justify-between gap-2">

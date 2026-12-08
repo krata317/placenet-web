@@ -51,7 +51,6 @@ const TABLES = [
   'student_skills',
   'educations',
   'students',
-  'skills',
   'courses',
   'institute_admins',
   'placenet_admins',

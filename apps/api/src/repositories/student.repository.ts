@@ -2,6 +2,7 @@ import { db, withTransaction } from '../db/pool';
 import { invalidateEvaluation } from '../lib/evaluationCache';
 import { iso, numOrNull } from '../lib/rows';
 import { newId, nowIso } from '../lib/ids';
+import { skillsByIds } from '@placenet/shared';
 import type {
   EducationLevel,
   EducationRecord,
@@ -149,12 +150,7 @@ export const studentRepository = {
            FROM educations WHERE student_id = $1`,
         [studentId],
       ),
-      db.query<{ id: string; name: string }>(
-        `SELECT k.id, k.name
-           FROM student_skills sk JOIN skills k ON k.id = sk.skill_id
-          WHERE sk.student_id = $1 ORDER BY k.name ASC`,
-        [studentId],
-      ),
+      db.query<{ skill_id: string }>('SELECT skill_id FROM student_skills WHERE student_id = $1', [studentId]),
     ]);
 
     return {
@@ -175,7 +171,7 @@ export const studentRepository = {
       createdAt: iso(student.created_at) as string,
       updatedAt: iso(student.updated_at ?? student.created_at) as string,
       education: education.map(toEducation),
-      skills: skills.map((skill) => ({ id: skill.id, name: skill.name })),
+      skills: skillsByIds(skills.map((skill) => skill.skill_id)),
       blacklist: student.blacklisted_until
         ? { until: student.blacklisted_until, reason: student.blacklist_reason ?? null }
         : null,
@@ -268,8 +264,8 @@ export const studentRepository = {
   },
 
   /**
-   * The skills are global, so only the ids need checking: a crafted payload
-   * cannot attach anything outside the catalogue.
+   * The skills are a fixed catalogue that ships with the code, so only the ids
+   * need checking: a crafted payload cannot attach anything outside it.
    */
   async setSkills(studentId: string, instituteId: string, skillIds: string[]): Promise<number> {
     invalidateEvaluation(instituteId);
@@ -285,8 +281,7 @@ export const studentRepository = {
 
       const inserted = await tx.query<{ skill_id: string }>(
         `INSERT INTO student_skills (student_id, skill_id)
-         SELECT $1, k.id FROM skills k
-          WHERE k.id = ANY($2::text[])
+         SELECT $1, unnest($2::text[])
          ON CONFLICT DO NOTHING
          RETURNING skill_id`,
         [studentId, skillIds],
@@ -464,10 +459,8 @@ export const studentRepository = {
            FROM educations WHERE student_id = ANY($1::text[])`,
         [ids],
       ),
-      db.query<{ student_id: string; id: string; name: string }>(
-        `SELECT sk.student_id, k.id, k.name
-           FROM student_skills sk JOIN skills k ON k.id = sk.skill_id
-          WHERE sk.student_id = ANY($1::text[])`,
+      db.query<{ student_id: string; skill_id: string }>(
+        `SELECT student_id, skill_id FROM student_skills WHERE student_id = ANY($1::text[])`,
         [ids],
       ),
     ]);
@@ -493,7 +486,7 @@ export const studentRepository = {
       gender: student.gender ?? null,
       emailNotifications: student.email_notifications !== false,
       education: (educationMap.get(student.id) ?? []).map(toEducation),
-      skills: (skillMap.get(student.id) ?? []).map((skill) => ({ id: skill.id, name: skill.name })),
+      skills: skillsByIds((skillMap.get(student.id) ?? []).map((skill) => skill.skill_id)),
       blacklistedUntil: student.blacklisted_until ?? null,
     }));
   },

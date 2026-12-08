@@ -1,7 +1,7 @@
 import { db, withTransaction } from '../db/pool';
 import { iso } from '../lib/rows';
 import { newId, nowIso } from '../lib/ids';
-import { emptyCriteria } from '@placenet/shared';
+import { emptyCriteria, skillsByIds } from '@placenet/shared';
 import type { HiringRequest, JobCriteria, RequestGroup, RequestStatus, SkillOption } from '@placenet/shared';
 
 export interface RequestInput {
@@ -111,19 +111,23 @@ const toRequest = (row: RequestQueryRow, skills: SkillOption[]): HiringRequest =
 
 async function skillsFor(requestIds: string[]): Promise<Map<string, SkillOption[]>> {
   if (requestIds.length === 0) return new Map();
-  const rows = await db.query<{ request_id: string; id: string; name: string }>(
-    `SELECT rs.request_id, s.id, s.name
-       FROM request_skills rs
-       JOIN skills s ON s.id = rs.skill_id
-      WHERE rs.request_id = ANY($1::text[])
-      ORDER BY s.name ASC`,
+  const rows = await db.query<{ request_id: string; skill_id: string }>(
+    `SELECT request_id, skill_id FROM request_skills WHERE request_id = ANY($1::text[])`,
     [requestIds],
   );
-  const map = new Map<string, SkillOption[]>();
+
+  const idsByRequest = new Map<string, string[]>();
   for (const row of rows) {
-    const list = map.get(row.request_id) ?? [];
-    list.push({ id: row.id, name: row.name });
-    map.set(row.request_id, list);
+    const list = idsByRequest.get(row.request_id) ?? [];
+    list.push(row.skill_id);
+    idsByRequest.set(row.request_id, list);
+  }
+
+  const map = new Map<string, SkillOption[]>();
+  for (const [requestId, ids] of idsByRequest) {
+    // Resolving through the catalogue drops ids it no longer knows, so a
+    // withdrawn skill simply stops being listed.
+    map.set(requestId, skillsByIds(ids));
   }
   return map;
 }
@@ -132,12 +136,13 @@ type SkillWriter = { execute: (sql: string, params?: unknown[]) => Promise<numbe
 
 async function replaceSkills(tx: SkillWriter, requestId: string, skillIds: string[]): Promise<void> {
   await tx.execute('DELETE FROM request_skills WHERE request_id = $1', [requestId]);
-  if (skillIds.length === 0) return;
+  const ids = [...new Set(skillIds)];
+  if (ids.length === 0) return;
   await tx.execute(
     `INSERT INTO request_skills (request_id, skill_id)
-     SELECT $1, s.id FROM skills s WHERE s.id = ANY($2::text[])
+     SELECT $1, unnest($2::text[])
      ON CONFLICT DO NOTHING`,
-    [requestId, [...new Set(skillIds)]],
+    [requestId, ids],
   );
 }
 

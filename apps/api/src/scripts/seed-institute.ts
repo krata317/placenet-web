@@ -1,30 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { env } from '../config/env';
 import { closePool, currentDatabaseUrl, verifyConnectivity } from '../db/pool';
 import { runMigrations } from '../db/migrate';
 import { instituteRepository } from '../repositories/institute.repository';
 import { courseRepository } from '../repositories/course.repository';
-import { skillRepository } from '../repositories/skill.repository';
 import { accountRepository } from '../repositories/account.repository';
+import { SKILL_COUNT } from '@placenet/shared';
 import { findInstitution } from '../data/aishe';
 import { hashPassword } from '../lib/password';
 
 /** A small starter catalogue so a freshly seeded demo institute is usable. */
 const STARTER_COURSES = ['B.Tech Computer Science', 'B.Tech Information Technology', 'B.Com', 'B.Sc Mathematics'];
-
-/**
- * The global catalogue lives in Skills.txt at the repository root, one skill
- * per line, numbered. Seeding reads it directly so the file stays the single
- * source of truth.
- */
-function readSkillCatalogue(): string[] {
-  const raw = readFileSync(resolve(env.repoRoot, 'Skills.txt'), 'utf8');
-  return raw
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^\s*\d+[.)]\s*/, '').trim())
-    .filter((line) => line.length > 0);
-}
 
 /**
  * Development / recovery seeding.
@@ -106,20 +90,11 @@ async function main(): Promise<number> {
     await courseRepository.create(name, created.instituteId);
   }
 
-  // The catalogue is global: seed it once, whichever institute is created first.
-  let skillCount = await skillRepository.countAll();
-  if (skillCount === 0) {
-    for (const name of readSkillCatalogue()) {
-      await skillRepository.create(name);
-    }
-    skillCount = await skillRepository.countAll();
-  }
-
   console.log('\nSeeded institute:');
   console.log(`  ${institution.name}`);
   console.log(`  AISHE:    ${institution.aisheCode} (${institution.district}, ${institution.state})`);
   console.log(`  Admin:    ${username} / ${email}`);
-  console.log(`  Catalogue: ${STARTER_COURSES.length} courses, ${skillCount} global skills`);
+  console.log(`  Catalogue: ${STARTER_COURSES.length} courses (${SKILL_COUNT} skills ship with the code)`);
   console.log('\nThis is a development shortcut. Real institutes register through the public flow.');
   return 0;
 }

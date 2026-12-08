@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, MessageSquare, Pencil } from 'lucide-react';
@@ -9,10 +10,18 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn, formatDate, scoreText, statusLabel, statusTone } from '@/lib/utils';
 
-const Row = ({ label, value }: { label: string; value: string }) => (
-  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1.5">
+const Row = ({
+  label,
+  value,
+  className,
+}: {
+  label: string;
+  value: ReactNode;
+  className?: string;
+}) => (
+  <div className={cn('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1.5', className)}>
     <dt className="shrink-0 text-[13px] text-muted-foreground">{label}</dt>
-    <dd className="min-w-0 break-all text-right text-[13px] font-medium text-foreground">{value}</dd>
+    <dd className="min-w-0 text-right text-[13px] font-medium text-foreground">{value}</dd>
   </div>
 );
 
@@ -69,8 +78,22 @@ export const RecruiterRequestDetailPage = () => {
                 label="Employment type"
                 value={data.employmentType ? data.employmentType.toLowerCase().replace('_', ' ') : 'Not specified'}
               />
-              <Row label="Application link" value={data.registrationUrl} />
               <Row label="Shortlisted" value={String(data.shortlistCount)} />
+              <Row
+                label="Application link"
+                className="sm:col-span-2"
+                value={
+                  <a
+                    href={data.registrationUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    title={data.registrationUrl}
+                    className="block max-w-full truncate text-primary hover:underline"
+                  >
+                    {data.registrationUrl.replace(/^https?:\/\//, '')}
+                  </a>
+                }
+              />
             </dl>
             {data.assessmentInstructions ? (
               <div className="rounded-lg border border-border bg-secondary p-3">

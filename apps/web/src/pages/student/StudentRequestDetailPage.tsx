@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ExternalLink, MapPin, MessageSquare } from 'lucide-react';
-import type { HiringRequest } from '@placenet/shared';
+import { ArrowLeft, ArrowRight, Check, ExternalLink, MapPin, MessageSquare, X } from 'lucide-react';
+import type { StudentRequest } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -25,13 +25,14 @@ export const StudentRequestDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const request = useQuery({
     queryKey: ['student', 'request', id],
-    queryFn: () => api.get<{ request: HiringRequest }>(`/student/me/requests/${id}`).then((response) => response.request),
+    queryFn: () =>
+      api.get<{ request: StudentRequest }>(`/student/me/requests/${id}`).then((response) => response.request),
   });
 
   if (request.isLoading) return <LoadingState label="Loading request" />;
   if (request.isError) return <ErrorState message={errorMessage(request.error)} onRetry={() => request.refetch()} />;
 
-  const data = request.data as HiringRequest;
+  const data = request.data as StudentRequest;
   const chat = data.channels.find((channel) => channel.kind === 'INSTITUTE_STUDENTS');
 
   return (
@@ -109,23 +110,41 @@ export const StudentRequestDetailPage = () => {
         </Card>
       ) : null}
 
-      {data.skills.length > 0 ? (
+      {data.skillMatch.total > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>Skills the recruiter asked for</CardTitle>
             <p className="text-[13px] text-muted-foreground">
-              These never affect your eligibility — the shortlist is academic. Compare them with your own on the
-              Requests page.
+              {data.skillMatch.matched} of {data.skillMatch.total} are on your profile. These never affect your
+              eligibility — the shortlist is academic.
             </p>
           </CardHeader>
           <CardContent>
             <div className="flex flex-wrap gap-1.5">
-              {data.skills.map((skill) => (
-                <Badge key={skill.id} variant="info">
+              {data.skillMatch.skills.map((skill) => (
+                <span
+                  key={skill.id}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px]',
+                    skill.matched
+                      ? 'border-success/30 bg-success/10 text-success'
+                      : 'border-border bg-muted text-muted-foreground',
+                  )}
+                >
+                  {skill.matched ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
                   {skill.name}
-                </Badge>
+                </span>
               ))}
             </div>
+            {data.skillMatch.matched < data.skillMatch.total ? (
+              <p className="mt-3 text-[12px] text-muted-foreground">
+                Missing skills can be added from the catalogue on your{' '}
+                <Link to="/student/profile" className="font-medium text-primary hover:underline">
+                  profile
+                </Link>
+                .
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

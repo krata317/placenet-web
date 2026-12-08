@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ClipboardList, Plus } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ClipboardList, PencilLine, Plus } from 'lucide-react';
 import type { HiringRequest, RecruiterProfile } from '@placenet/shared';
 import { api, errorMessage } from '@/lib/api';
 import { DeletedNotice } from '@/components/shared/DeletedNotice';
@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui/feedback';
+import { Stat } from '@/components/ui/stat';
 import { TD, TH, TBody, THead, TR, Table, TableWrap } from '@/components/ui/table';
 import { cn, formatDate, statusLabel, statusTone } from '@/lib/utils';
 
@@ -49,17 +50,20 @@ export const RecruiterDashboardPage = () => {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          { label: 'Drafts', value: counts.draft },
-          { label: 'In review', value: counts.submitted },
-          { label: 'Approved', value: counts.approved },
-        ].map((stat) => (
-          <div key={stat.label} className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-            <p className="text-[13px] font-medium text-muted-foreground">{stat.label}</p>
-            <p className="mt-3 text-[28px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{stat.value}</p>
-          </div>
-        ))}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Stat label="Drafts" value={counts.draft} hint="Not sent to an institute yet" icon={<PencilLine className="h-4 w-4" />} />
+        <Stat
+          label="In review"
+          value={counts.submitted}
+          hint="Waiting for the placement cell"
+          icon={<ClipboardList className="h-4 w-4" />}
+        />
+        <Stat
+          label="Approved"
+          value={counts.approved}
+          hint="Shortlisting is open"
+          icon={<CheckCircle2 className="h-4 w-4" />}
+        />
       </div>
 
       <Card>

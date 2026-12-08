@@ -1,6 +1,6 @@
+import { isSkillId } from '@placenet/shared';
 import type { HiringRequest, JobCriteria, RequestGroup, RequestStatus } from '@placenet/shared';
 import { requestRepository, type RequestInput } from '../repositories/request.repository';
-import { skillRepository } from '../repositories/skill.repository';
 import { courseRepository } from '../repositories/course.repository';
 import { instituteRepository } from '../repositories/institute.repository';
 import { accountRepository } from '../repositories/account.repository';
@@ -53,8 +53,8 @@ function applyInstituteScoring(
 
 async function validateCatalogue(instituteId: string, criteria: JobCriteria, skillIds: string[]): Promise<void> {
   if (skillIds.length > 0) {
-    const skills = await skillRepository.findManyByIds(skillIds);
-    if (skills.length !== new Set(skillIds).size) {
+    const unknown = [...new Set(skillIds)].filter((id) => !isSkillId(id));
+    if (unknown.length > 0) {
       throw badRequest('Some of those skills are no longer in the catalogue.');
     }
   }

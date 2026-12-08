@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-soft">
-          <LogoMark className="mx-auto h-10 w-10" />
+          <LogoMark className="mx-auto block h-11 w-11" />
           <h1 className="mt-5 text-[18px] font-semibold tracking-[-0.02em] text-foreground">Something went wrong</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
             Reload the page to try again. If it keeps happening, let your placement team know.

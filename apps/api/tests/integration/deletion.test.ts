@@ -428,7 +428,6 @@ describeDb('scheduled account deletion', () => {
       const survivor = await createInstituteFixture({ name: 'Survivor Institute' });
       const recruiter = await createRecruiterFixture();
 
-      await doomed.client.post('/api/institute/skills', { name: 'JavaScript' });
       const doomedStudent = await createStudentFixture(doomed, 'Asha Verma');
       const survivorStudent = await createStudentFixture(survivor, 'Rohit Sharma');
       const { requestId } = await approvedRequest(doomed, recruiter.client);

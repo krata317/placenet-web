@@ -1,5 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#2233c4" />
-  <path d="M11.5 24V8h6.4a5.2 5.2 0 0 1 0 10.4h-6.4" fill="none" stroke="#ffffff" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="20.4" cy="22.6" r="1.8" fill="#ffffff" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.6 2.2 22.6 28" role="img" aria-label="Placenet">
+  <!--
+    The Placenet mark: a P drawn as one folded form.
+
+    Geometry. Everything is built on a 32-unit grid from two primitives: a
+    straight stem 8 units wide and a true half-ellipse bowl (9.4 x 7.4) whose
+    flat side is the stem's right edge. The counter is a second, smaller
+    half-ellipse (4.4 x 3.4), so the bowl keeps an even ring all the way round.
+    Every arc leaves its neighbour tangentially, which is why the silhouette
+    stays clean instead of showing corners.
+
+    Structure. One seam, cut at the bowl's waist, divides the letter into a head
+    and a body. That seam is the fold: above it the form faces the light, below
+    it the bowl turns away, so the lower quarter reads as the shadowed side of
+    the same surface rather than a separate block. The stem carries the light
+    down into an indigo foot, which is where the season ends.
+
+    Size. The seams and gradients are sized to disappear gracefully: at 16px the
+    letter is a solid, unmistakable P; at 200px the folds and the tonal steps
+    are what give it depth.
+
+    Background. None. Every tone sits in the middle of its range so the mark
+    holds contrast on warm paper (#faf9f7) and on ink (#0e1014) alike.
+  -->
+  <defs>
+    <linearGradient id="pn-head" x1="7.4" y1="4.2" x2="22" y2="11.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9BBBFD"/>
+      <stop offset="1" stop-color="#5A82F5"/>
+    </linearGradient>
+    <linearGradient id="pn-body" x1="9.5" y1="11.7" x2="12" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4468EE"/>
+      <stop offset="0.55" stop-color="#3554DE"/>
+      <stop offset="1" stop-color="#5544DC"/>
+    </linearGradient>
+    <linearGradient id="pn-bowl" x1="15.4" y1="11.7" x2="24.8" y2="19" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4666E8"/>
+      <stop offset="1" stop-color="#3448CC"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Head: the top of the stem and the upper half of the bowl, counter removed. -->
+  <path fill="url(#pn-head)" d="M7.4 5.2A1 1 0 0 1 8.4 4.2H15.4A9.4 7.4 0 0 1 24.8 11.43L19.79 11.43A4.4 3.4 0 0 0 15.4 8.2V11.43H7.4Z"/>
+  <!-- Body: the stem, running from the fold to the rounded foot. -->
+  <path fill="url(#pn-body)" d="M7.4 11.77H15.4V28H9.6A2.2 2.2 0 0 1 7.4 25.8Z"/>
+  <!-- Lower bowl: the quarter that turns back towards the stem. -->
+  <path fill="url(#pn-bowl)" d="M15.4 19A9.4 7.4 0 0 0 24.8 11.77L19.79 11.77A4.4 3.4 0 0 1 15.4 15Z"/>
 </svg>

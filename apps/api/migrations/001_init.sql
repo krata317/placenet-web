@@ -135,16 +135,11 @@ CREATE TABLE courses (
   UNIQUE (institute_id, name_key)
 );
 
--- One catalogue for the whole platform. Institutes no longer define skills;
--- students and recruiters both pick from this list.
-CREATE TABLE skills (
-  id         text PRIMARY KEY,
-  name       text NOT NULL,
-  name_key   text NOT NULL UNIQUE,
-  created_at timestamptz NOT NULL
-);
-
-CREATE INDEX skills_name_idx ON skills (name);
+-- One catalogue for the whole platform, defined in code: packages/shared/src/skills.ts.
+-- Skills are product vocabulary rather than customer data, so there is no
+-- `skills` table to seed. These two join tables store the catalogue id as plain
+-- text; readers resolve the display name from the code list and silently drop
+-- ids the list no longer knows.
 
 CREATE TABLE educations (
   id              text PRIMARY KEY,
@@ -168,7 +163,8 @@ CREATE INDEX educations_course_idx ON educations (course_id);
 
 CREATE TABLE student_skills (
   student_id text NOT NULL REFERENCES students (id) ON DELETE CASCADE,
-  skill_id   text NOT NULL REFERENCES skills (id) ON DELETE CASCADE,
+  -- A catalogue id from packages/shared/src/skills.ts.
+  skill_id   text NOT NULL,
   PRIMARY KEY (student_id, skill_id)
 );
 
@@ -207,7 +203,8 @@ CREATE INDEX requests_criteria_idx ON hiring_requests USING gin (criteria jsonb_
 -- yardstick for the student's own "compare skills" view.
 CREATE TABLE request_skills (
   request_id text NOT NULL REFERENCES hiring_requests (id) ON DELETE CASCADE,
-  skill_id   text NOT NULL REFERENCES skills (id) ON DELETE CASCADE,
+  -- A catalogue id from packages/shared/src/skills.ts.
+  skill_id   text NOT NULL,
   PRIMARY KEY (request_id, skill_id)
 );
 

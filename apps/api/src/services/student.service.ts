@@ -1,4 +1,7 @@
+import { isSkillId } from '@placenet/shared';
+import { requestService } from './request.service';
 import type {
+  HiringRequest,
   EducationLevel,
   ProfileCompletion,
   RequestGroup,
@@ -8,7 +11,6 @@ import type {
   StudentRequest,
 } from '@placenet/shared';
 import { studentRepository } from '../repositories/student.repository';
-import { skillRepository } from '../repositories/skill.repository';
 import { instituteRepository } from '../repositories/institute.repository';
 import { accountRepository } from '../repositories/account.repository';
 import { courseService } from './course.service';
@@ -111,6 +113,24 @@ export const calculateCompletion = (profile: StudentProfile): ProfileCompletion 
     missing: checks.filter((check) => !check.done).map((check) => check.label),
   };
 };
+
+/**
+ * Attaches the recruiter's skill list with the ones this student already has.
+ * It is presentation only: eligibility never reads it.
+ */
+function withSkillMatch(request: HiringRequest, owned: Set<string>): StudentRequest {
+  const matched = request.skills.filter((skill) => owned.has(skill.id)).length;
+  const total = request.skills.length;
+  return {
+    ...request,
+    skillMatch: {
+      skills: request.skills.map((skill) => ({ ...skill, matched: owned.has(skill.id) })),
+      matched,
+      total,
+      percent: total === 0 ? null : Math.round((matched / total) * 100),
+    },
+  };
+}
 
 export const studentService = {
   async getProfile(studentId: string, instituteId: string): Promise<StudentProfile> {
@@ -230,11 +250,9 @@ export const studentService = {
 
   async setSkills(studentId: string, instituteId: string, skillIds: string[]): Promise<StudentProfile> {
     const unique = [...new Set(skillIds)];
-    if (unique.length > 0) {
-      const skills = await skillRepository.findManyByIds(unique);
-      if (skills.length !== unique.length) {
-        throw badRequest('Some of those skills are no longer in the catalogue.');
-      }
+    const unknown = unique.filter((id) => !isSkillId(id));
+    if (unknown.length > 0) {
+      throw badRequest('Some of those skills are no longer in the catalogue.');
     }
     await studentRepository.setSkills(studentId, instituteId, unique);
     return this.getProfile(studentId, instituteId);
@@ -272,19 +290,21 @@ export const studentService = {
       studentId,
     );
 
-    return requests.map((request) => {
-      const matched = request.skills.filter((skill) => owned.has(skill.id)).length;
-      const total = request.skills.length;
-      return {
-        ...request,
-        channels: channels.get(request.id) ?? [],
-        skillMatch: {
-          skills: request.skills.map((skill) => ({ ...skill, matched: owned.has(skill.id) })),
-          matched,
-          total,
-          percent: total === 0 ? null : Math.round((matched / total) * 100),
-        },
-      };
-    });
+    return requests.map((request) =>
+      withSkillMatch({ ...request, channels: channels.get(request.id) ?? [] }, owned),
+    );
+  },
+
+  /**
+   * One request, as the shortlisted student reads it. It carries the same skill
+   * comparison as the list, so the detail page can mark the skills the student
+   * already has instead of asking them to remember their profile.
+   */
+  async requestDetail(requestId: string, studentId: string, instituteId: string): Promise<StudentRequest> {
+    const [profile, request] = await Promise.all([
+      this.getProfile(studentId, instituteId),
+      requestService.getForStudent(requestId, studentId, instituteId),
+    ]);
+    return withSkillMatch(request, new Set(profile.skills.map((skill) => skill.id)));
   },
 };
